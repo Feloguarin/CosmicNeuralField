@@ -1,71 +1,134 @@
-# Muse S Athena → MuseLab Connector
+# Cosmic Neural Field
 
-Custom Python connector to stream EEG data from a **Muse S Athena** headset to **MuseLab** via OSC.
+Real-time EEG visualization system with a cosmic WebGL shader driven by brainwave data. Supports **Muse S Athena**, **OpenBCI Cyton/Ganglion** (via BrainFlow), and a built-in demo mode.
 
 ## Quick Start
 
 ```bash
-# 1. Make sure Muse is NOT connected to your phone
-# 2. Activate the conda environment
-conda activate muse_env
+# Install dependencies
+pip install -r requirements.txt
 
-# 3. Launch MuseLab
-open /Applications/MuseLab.app
+# Run in demo mode (no hardware needed)
+python main.py --backend demo
 
-# 4. Run the connector
-python athena_muselab.py
+# Run with BrainFlow + Muse S
+python main.py --backend brainflow --board muse_s
+
+# Run with custom BLE (reverse-engineered Muse protocol)
+python main.py --backend custom_ble
 ```
 
-## How It Works
+The visualizer opens automatically at `file://...visualization/visualizer.html` and connects via WebSocket on port 8765.
 
-The Muse S Athena uses a newer BLE protocol (v7) that existing libraries like `muselsl` don't support. This connector:
+## Architecture
 
-1. Connects directly to the headset via BLE (using `bleak`)
-2. Uses the correct initialization sequence (discovered via reverse engineering)
-3. Parses EEG packets using 14-bit unpacking
-4. Streams data to MuseLab via OSC on port 7000
+```
+Hardware Backend          MetricsEngine              WebSocketServer         Browser
+  stream()  ──EEGChunk──>  add_chunk()
+                            compute() @ 30fps
+                              FilterPipeline.apply()
+                              PSDComputer.compute()
+                              ArtifactDetector.detect()
+                              focus/calm metrics
+                              CalibrationFSM.update()
+                              adaptive scoring + EMA
+                            ──MetricsSnapshot──>  update_data()
+                                                  broadcast_loop() @ 30fps
+                                                  ──JSON──> WebSocket ──> visualizer.html
+                                                                            smoothBrain() EMA
+                                                                            WebGL render
+                                                                            HUD update
+```
 
-### Critical: dc001 Must Be Sent Twice!
+### Project Structure
 
-The key discovery from the [OpenMuse](https://github.com/DominiqueMakowski/OpenMuse) project is that the `dc001` start command must be sent **twice** to begin streaming - this wasn't documented anywhere.
+```
+CosmicNeuralField/
+  main.py                    # CLI entry point + Application orchestrator
+  config.py                  # All tunable constants as dataclasses
+  hardware/
+    base.py                  # ABC: HardwareBackend + EEGChunk dataclass
+    brainflow_backend.py     # BrainFlow adapter (Muse S, OpenBCI)
+    custom_ble_backend.py    # Reverse-engineered Muse BLE protocol
+    demo_backend.py          # Synthetic data generator
+  processing/
+    pipeline.py              # FilterPipeline: bandpass + notch
+    psd.py                   # Welch PSD + band power integration
+    artifacts.py             # Artifact detection + channel rejection
+    calibration.py           # CalibrationFSM: baseline estimation
+    metrics.py               # MetricsEngine: full pipeline orchestrator
+  server/
+    websocket_server.py      # WebSocket server + broadcast loop
+    messages.py              # TypedDict message schemas
+  visualization/
+    visualizer.html          # WebGL cosmic viz + waveform/spectrum panels
+  tests/                     # Unit tests
+  legacy/                    # Old exploration scripts
+```
 
-## Files
+## CLI Options
 
-| File | Description |
-|------|-------------|
-| `athena_muselab.py` | Main connector - streams to MuseLab |
-| `athena_connector.py` | Earlier version with more debugging |
-| `athena_explorer.py` | Protocol exploration tool |
-| `athena_preset_finder.py` | Tests different preset commands |
-| `OpenMuse/` | Cloned reference implementation |
+```
+python main.py [OPTIONS]
 
-## Protocol Details
+  --backend {brainflow,custom_ble,demo}   Hardware backend (default: demo)
+  --board {muse_s,cyton,ganglion}         Board preset for BrainFlow
+  --serial-port PORT                      Serial port for BrainFlow
+  --notch {50,60}                         Notch filter frequency (default: 60)
+  --ws-port PORT                          WebSocket port (default: 8765)
+  --duration SECONDS                      Stream duration (default: 600)
+  --osc                                   Enable OSC forwarding to MuseLab
+  --osc-port PORT                         OSC port (default: 7000)
+  --no-browser                            Don't open browser automatically
+  --verbose                               Debug logging
+```
 
-### BLE Characteristics
-- Control: `273e0001-4c4d-454d-96be-f03bac821358`
-- Data 1: `273e0013-4c4d-454d-96be-f03bac821358`
-- Data 3: `273e0015-4c4d-454d-96be-f03bac821358`
+## Signal Processing Pipeline
 
-### Sensor TAGs
-- `0x11`: EEG 4-channel (TP9, AF7, AF8, TP10)
-- `0x12`: EEG 8-channel
-- `0x47`: Accelerometer + Gyroscope
-- `0x34/35/36`: PPG/Optics
+1. **Bandpass filter**: Butterworth 4th order, 1-45 Hz
+2. **Notch filter**: IIR notch at 50/60 Hz (Q=30)
+3. **PSD**: Welch method (512 samples, 50% overlap, Hamming window)
+4. **Band power**: Simpson integration over delta/theta/alpha/beta/gamma
+5. **Artifact detection**: amplitude threshold, spike detection (p99), dynamic flatline
+6. **Focus metric**: Pope engagement index — beta/(alpha+theta), frontal 60% + temporal 40%
+7. **Calm metric**: composite — 50% alpha/beta ratio + 20% FAA + 30% theta gated by alpha
+8. **Calibration**: 15s baseline via median/MAD, z-score normalization
+9. **Adaptive scoring**: percentile-based normalization + quality-weighted EMA
 
-### EEG Data Format
-- 14-bit packed samples
-- Scale: 1450.0 / 16383.0 µV
-- 256 Hz sampling rate
+## Visualization
+
+The browser visualization includes:
+- **Cosmic neural field**: WebGL shader driven by all 5 frequency bands + focus/calm
+- **HUD**: Focus/calm percentages, band power bars, brain state label
+- **Channel status**: Per-electrode quality indicators (green/yellow/red dots)
+- **Waveform panel** (W key): Scrolling EEG traces per channel
+- **Spectrum panel** (S key): PSD line chart with band shading
+
+Keyboard shortcuts: **F** fullscreen, **H** toggle HUD, **W** toggle waveforms, **S** toggle spectrum
+
+## Running Tests
+
+```bash
+python -m pytest tests/ -v
+```
+
+## Hardware Notes
+
+### Muse S Athena (v7 BLE protocol)
+
+The Muse S Athena uses a newer BLE protocol that existing libraries like `muselsl` don't support. The custom BLE backend handles the correct initialization sequence (`dc001` sent twice) discovered via reverse engineering.
+
+### BrainFlow
+
+BrainFlow provides a maintained, cross-platform interface supporting Muse S, OpenBCI Cyton, Ganglion, and many other boards. This is the recommended backend for production use.
 
 ## Troubleshooting
 
-**"Muse not found"**
-- Close the Muse app on your phone (it blocks BLE connection)
-- Make sure headband is powered on
+**"Muse not found"**: Close the Muse app on your phone (it blocks BLE). Make sure headband is powered on.
 
-**"Not ready" errors**
-- Put the headband on your forehead (skin contact may be required)
-- Try preset `p1041` instead of `p1035`
+**"Not ready" errors**: Put the headband on your forehead. The custom BLE backend tries presets p1035, direct start, then p1041 as fallbacks.
+
+**No scipy**: The system works without scipy using FFT fallback, but Welch PSD provides better spectral estimates.
 
 ## Credits
 

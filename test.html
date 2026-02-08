@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html><head><title>WebGL Test</title></head>
+<body style="margin:0;background:#000;">
+<canvas id="c"></canvas>
+<div style="position:fixed;top:20px;left:20px;color:#fff;font-family:monospace;">
+  WebSocket Status: <span id="status">Connecting...</span><br>
+  Data received: <span id="data">No</span>
+</div>
+<script>
+const canvas = document.getElementById('c');
+const gl = canvas.getContext('webgl') || canvas.getContext('webgl2');
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
+
+if (!gl) {
+  document.body.innerHTML = '<h1 style="color:red;padding:40px;">WebGL NOT SUPPORTED</h1>';
+} else {
+  // Simple test: clear to green if WebGL works
+  gl.clearColor(0, 0.5, 0, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+
+  // Test WebSocket
+  const ws = new WebSocket('ws://localhost:8765');
+  ws.onopen = () => {
+    document.getElementById('status').textContent = 'Connected';
+    document.getElementById('status').style.color = '#0f0';
+  };
+  ws.onmessage = (evt) => {
+    document.getElementById('data').textContent = 'YES - ' + evt.data.substring(0, 50);
+    gl.clearColor(0, 0, 0.5, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+  };
+  ws.onerror = () => {
+    document.getElementById('status').textContent = 'ERROR';
+    document.getElementById('status').style.color = '#f00';
+  };
+  ws.onclose = () => {
+    document.getElementById('status').textContent = 'Disconnected';
+    document.getElementById('status').style.color = '#fa0';
+  };
+}
+</script>
+</body></html>

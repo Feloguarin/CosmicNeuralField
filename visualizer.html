@@ -252,6 +252,42 @@ canvas { display: block; width: 100%; height: 100%; }
   z-index: 10;
   transition: opacity 2s ease;
 }
+
+/* --- Reconnect Button --- */
+#reconnect-btn {
+  position: fixed;
+  bottom: 40px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: 'SF Mono', 'Fira Code', monospace;
+  font-size: 11px;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: rgba(255,255,255,0.7);
+  background: rgba(255,255,255,0.06);
+  border: 1px solid rgba(255,255,255,0.15);
+  padding: 10px 28px;
+  border-radius: 6px;
+  cursor: pointer;
+  z-index: 20;
+  display: none;
+  transition: all 0.25s ease;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+#reconnect-btn:hover {
+  background: rgba(255,255,255,0.12);
+  border-color: rgba(255,255,255,0.3);
+  color: rgba(255,255,255,0.95);
+}
+#reconnect-btn:active {
+  transform: translateX(-50%) scale(0.96);
+}
+#reconnect-btn.connecting {
+  pointer-events: none;
+  color: rgba(250,204,21,0.7);
+  border-color: rgba(250,204,21,0.3);
+}
 </style>
 </head>
 <body>
@@ -326,44 +362,91 @@ canvas { display: block; width: 100%; height: 100%; }
 </div>
 
 <div id="demo-badge">DEMO</div>
+<button id="reconnect-btn" onclick="manualReconnect()">Reconnect</button>
 <div id="controls-hint">F: fullscreen &middot; H: toggle HUD</div>
 
 <script>
 // ===========================================================================
+// Configuration — all tunable constants in one place
+// ===========================================================================
+const CONFIG = {
+  wsUrl: 'ws://localhost:8765',
+
+  // EMA time constants (seconds)
+  tauMetric: 0.5,   // focus/calm smoothing
+  tauBand: 0.8,     // band power smoothing
+  tauRaw: 0.3,      // raw channel smoothing
+
+  // Reconnection
+  reconnectInitial: 1000,      // ms
+  reconnectMax: 30000,         // ms
+  reconnectMultiplier: 1.5,
+
+  // HUD
+  staleThreshold: 3000,        // ms before data is considered stale
+  hudUpdateInterval: 3,        // update HUD every N frames
+  controlsHintTimeout: 6000,   // ms before fading controls hint
+
+  // Bloom
+  bloomBase: 0.15,
+  bloomFocusScale: 0.25,
+  bloomCalmScale: 0.15,
+
+  // Raw channel normalization
+  rawMaxInitial: 100,
+  rawMaxDecay: 0.995,
+};
+
+// ===========================================================================
 // WebSocket Client + EMA Smoothing
 // ===========================================================================
-const WS_URL = 'ws://localhost:8765';
-
 const brain = {
   delta: 0, theta: 0, alpha: 0, beta: 0, gamma: 0,
   focus: 0, calm: 0,
   raw: [0, 0, 0, 0],
   connected: false,
+  calibrating: false,
+  calibrationProgress: 0,
+  signalQuality: 1.0,
 };
 const target = { delta: 0, theta: 0, alpha: 0, beta: 0, gamma: 0, focus: 0, calm: 0, raw: [0,0,0,0] };
-const EMA_FAST = 0.15;
-const EMA_SLOW = 0.06;
 
 // Adaptive running-max for raw channel normalization
-const rawMax = [100, 100, 100, 100];
+const rawMax = [CONFIG.rawMaxInitial, CONFIG.rawMaxInitial, CONFIG.rawMaxInitial, CONFIG.rawMaxInitial];
 
 function lerp(a, b, t) { return a + (b - a) * t; }
 
+// Frame-rate independent EMA: alpha = 1 - exp(-dt / tau)
+function emaAlpha(dt, tau) {
+  return 1.0 - Math.exp(-dt / tau);
+}
+
+let lastSmoothTime = performance.now() / 1000;
+
 function smoothBrain() {
-  brain.delta = lerp(brain.delta, target.delta, EMA_SLOW);
-  brain.theta = lerp(brain.theta, target.theta, EMA_SLOW);
-  brain.alpha = lerp(brain.alpha, target.alpha, EMA_FAST);
-  brain.beta  = lerp(brain.beta,  target.beta,  EMA_FAST);
-  brain.gamma = lerp(brain.gamma, target.gamma, EMA_FAST);
-  brain.focus = lerp(brain.focus, target.focus, EMA_SLOW);
-  brain.calm  = lerp(brain.calm,  target.calm,  EMA_SLOW);
+  const now = performance.now() / 1000;
+  const dt = Math.min(now - lastSmoothTime, 0.1); // cap at 100ms to avoid jumps
+  lastSmoothTime = now;
+
+  const aMetric = emaAlpha(dt, CONFIG.tauMetric);
+  const aBand = emaAlpha(dt, CONFIG.tauBand);
+  const aRaw = emaAlpha(dt, CONFIG.tauRaw);
+
+  brain.delta = lerp(brain.delta, target.delta, aBand);
+  brain.theta = lerp(brain.theta, target.theta, aBand);
+  brain.alpha = lerp(brain.alpha, target.alpha, aBand);
+  brain.beta  = lerp(brain.beta,  target.beta,  aBand);
+  brain.gamma = lerp(brain.gamma, target.gamma, aBand);
+  brain.focus = lerp(brain.focus, target.focus, aMetric);
+  brain.calm  = lerp(brain.calm,  target.calm,  aMetric);
   for (let i = 0; i < 4; i++) {
-    brain.raw[i] = lerp(brain.raw[i], target.raw[i], EMA_FAST);
+    brain.raw[i] = lerp(brain.raw[i], target.raw[i], aRaw);
   }
 }
 
 let ws = null;
 let reconnectTimeout = null;
+let reconnectDelay = CONFIG.reconnectInitial;
 let isDemo = false;
 let lastDataTime = 0;
 let introVisible = true;
@@ -412,6 +495,14 @@ function updateIntro(state, data) {
       fadeOutIntro();
       break;
     }
+    case 'calibrating': {
+      const progress = data.calibration_progress || 0;
+      const offset = 440 * (1 - progress);
+      ring.style.strokeDashoffset = offset;
+      text.textContent = 'Calibrating baseline...';
+      subtext.textContent = `Relax and breathe normally — ${Math.round(progress * 100)}%`;
+      break;
+    }
     case 'demo': {
       isDemo = true;
       document.getElementById('demo-badge').style.display = 'block';
@@ -434,12 +525,15 @@ function fadeOutIntro() {
 
 function connectWS() {
   if (ws && ws.readyState <= 1) return;
-  ws = new WebSocket(WS_URL);
+  ws = new WebSocket(CONFIG.wsUrl);
 
   ws.onopen = () => {
     brain.connected = true;
+    brain.signalQuality = 1.0;
+    reconnectDelay = CONFIG.reconnectInitial;  // Reset on successful connection
     document.getElementById('statusDot').className = 'status-dot connected';
     document.getElementById('statusText').textContent = 'CONNECTED';
+    hideReconnectBtn();
   };
 
   ws.onmessage = (evt) => {
@@ -450,6 +544,9 @@ function connectWS() {
         updateIntro(d.state, d);
         return;
       }
+
+      // If data arrives but a status message was missed, unblock the canvas.
+      if (introVisible) fadeOutIntro();
 
       lastDataTime = performance.now();
 
@@ -468,26 +565,78 @@ function connectWS() {
       if (d.focus !== undefined) target.focus = d.focus;
       if (d.calm  !== undefined) target.calm  = d.calm;
 
-      // Normalize raw channels: adaptive running-max → 0-1 range
+      // Calibration state
+      if (d.calibrating !== undefined) {
+        brain.calibrating = d.calibrating;
+        brain.calibrationProgress = d.calibration_progress || 0;
+      }
+
+      // Signal quality
+      if (d.signal_quality !== undefined) {
+        brain.signalQuality = d.signal_quality;
+      }
+
+      // Normalize raw channels: adaptive running-max -> 0-1 range
       if (d.raw) {
         for (let i = 0; i < Math.min(4, d.raw.length); i++) {
           const v = d.raw[i];
-          rawMax[i] = Math.max(rawMax[i], v);
-          rawMax[i] = rawMax[i] * 0.99 + v * 0.01; // slow decay
-          target.raw[i] = Math.min(1.0, v / Math.max(rawMax[i], 10));
+          // Adaptive running max with slow decay
+          if (v > rawMax[i]) {
+            rawMax[i] = v;
+          } else {
+            rawMax[i] = rawMax[i] * CONFIG.rawMaxDecay + v * (1 - CONFIG.rawMaxDecay);
+          }
+          target.raw[i] = Math.min(1.0, v / Math.max(rawMax[i], 1));
         }
       }
-    } catch(e) {}
+    } catch(e) { console.warn('WS parse:', e); }
   };
 
   ws.onclose = () => {
     brain.connected = false;
+    // Decay targets to zero so visuals fade gracefully
+    target.delta = 0; target.theta = 0; target.alpha = 0;
+    target.beta = 0; target.gamma = 0;
+    target.focus = 0; target.calm = 0;
+    target.raw = [0, 0, 0, 0];
     document.getElementById('statusDot').className = 'status-dot connecting';
-    document.getElementById('statusText').textContent = 'RECONNECTING';
-    reconnectTimeout = setTimeout(connectWS, 2000);
+    document.getElementById('statusText').textContent = 'DISCONNECTED';
+    showReconnectBtn();
+
+    // Auto-reconnect with exponential backoff
+    if (reconnectTimeout) clearTimeout(reconnectTimeout);
+    reconnectTimeout = setTimeout(() => {
+      ws = null;
+      connectWS();
+    }, reconnectDelay);
+    reconnectDelay = Math.min(reconnectDelay * CONFIG.reconnectMultiplier, CONFIG.reconnectMax);
   };
 
   ws.onerror = () => { ws.close(); };
+}
+
+function showReconnectBtn() {
+  const btn = document.getElementById('reconnect-btn');
+  btn.style.display = 'block';
+  btn.textContent = 'Reconnect';
+  btn.classList.remove('connecting');
+}
+
+function hideReconnectBtn() {
+  const btn = document.getElementById('reconnect-btn');
+  btn.style.display = 'none';
+  btn.classList.remove('connecting');
+}
+
+function manualReconnect() {
+  const btn = document.getElementById('reconnect-btn');
+  btn.textContent = 'Connecting...';
+  btn.classList.add('connecting');
+  reconnectDelay = CONFIG.reconnectInitial;  // Reset backoff on manual reconnect
+  if (reconnectTimeout) clearTimeout(reconnectTimeout);
+  if (ws) { ws.onclose = null; ws.onerror = null; ws.close(); }
+  ws = null;
+  connectWS();
 }
 
 connectWS();
@@ -513,7 +662,7 @@ function getDominantState() {
 }
 
 function updateHUD() {
-  const stale = lastDataTime > 0 && (performance.now() - lastDataTime > 3000);
+  const stale = lastDataTime > 0 && (performance.now() - lastDataTime > CONFIG.staleThreshold);
   const container = document.getElementById('bandsContainer');
   if (container) container.classList.toggle('stale', stale);
 
@@ -529,10 +678,29 @@ function updateHUD() {
     if (el) el.style.height = (brain[b] * 100) + '%';
   }
 
-  // Update brain state label
-  const stateEl = document.getElementById('brainState');
-  if (stateEl) {
-    stateEl.textContent = showData ? getDominantState() : 'RESTING';
+  // Show calibration progress in brain state label
+  if (brain.calibrating) {
+    const stateEl = document.getElementById('brainState');
+    if (stateEl) {
+      stateEl.textContent = `CALIBRATING ${Math.round(brain.calibrationProgress * 100)}%`;
+      stateEl.style.color = '#facc15';
+    }
+  } else {
+    // existing brain state logic
+    const stateEl = document.getElementById('brainState');
+    if (stateEl) {
+      stateEl.textContent = showData ? getDominantState() : 'RESTING';
+      stateEl.style.color = '';
+    }
+  }
+
+  // Signal quality indicator
+  if (brain.connected && brain.signalQuality < 0.3) {
+    document.getElementById('statusDot').className = 'status-dot connecting';
+    document.getElementById('statusText').textContent = 'WEAK SIGNAL';
+  } else if (brain.connected) {
+    document.getElementById('statusDot').className = 'status-dot connected';
+    document.getElementById('statusText').textContent = 'CONNECTED';
   }
 }
 
@@ -540,8 +708,12 @@ function updateHUD() {
 // WebGL Setup
 // ===========================================================================
 const canvas = document.getElementById('c');
-const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
-if (!gl) { document.body.innerHTML = '<h1 style="color:white;padding:40px">WebGL not supported</h1>'; }
+// Prefer WebGL1 because shaders in this file use GLSL 1.00 syntax.
+const gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl') || canvas.getContext('webgl2');
+if (!gl) {
+  document.body.innerHTML = '<h1 style="color:white;padding:40px">WebGL not supported</h1>';
+  throw new Error('WebGL not supported');
+}
 
 function resize() {
   const dpr = window.devicePixelRatio || 1;
@@ -584,6 +756,7 @@ gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
 gl.bufferData(gl.ARRAY_BUFFER, quadVerts, gl.STATIC_DRAW);
 
 function drawQuad(posLoc) {
+  if (posLoc === -1 || posLoc === null || posLoc === undefined) return;
   gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
   gl.enableVertexAttribArray(posLoc);
   gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
@@ -683,38 +856,7 @@ void main() {
 }`;
 
 // ===========================================================================
-// Particle Shader
-// ===========================================================================
-const VS_PARTICLE = `
-attribute vec2 aPos;
-attribute float aSize;
-attribute vec4 aColor;
-attribute float aLife;
-varying vec4 vColor;
-varying float vLife;
-uniform vec2 uRes;
-
-void main() {
-  vColor = aColor;
-  vLife = aLife;
-  gl_PointSize = aSize * min(uRes.x, uRes.y) / 800.0;
-  gl_Position = vec4(aPos, 0.0, 1.0);
-}`;
-
-const FS_PARTICLE = `
-precision highp float;
-varying vec4 vColor;
-varying float vLife;
-
-void main() {
-  vec2 c = gl_PointCoord - 0.5;
-  float d = length(c) * 2.0;
-  float alpha = smoothstep(1.0, 0.3, d) * vLife * vColor.a;
-  gl_FragColor = vec4(vColor.rgb, alpha);
-}`;
-
-// ===========================================================================
-// COSMIC NEURAL FIELD — Single Layered Shader
+// Simplified Cosmic Neural Field Shader - Focus & Calm
 // ===========================================================================
 const FS_COSMICFIELD = `
 precision highp float;
@@ -722,9 +864,8 @@ varying vec2 vUV;
 
 uniform float uTime;
 uniform vec2 uRes;
-uniform float uDelta, uTheta, uAlpha, uBeta, uGamma;
 uniform float uFocus, uCalm;
-uniform float uTP9, uAF7, uAF8, uTP10;
+uniform float uDelta, uTheta, uAlpha, uBeta, uGamma;
 
 // --- Simplex noise ---
 vec3 mod289(vec3 x) { return x - floor(x * (1.0/289.0)) * 289.0; }
@@ -754,178 +895,107 @@ float snoise(vec2 v) {
   return 130.0 * dot(m, g);
 }
 
-float fbm(vec2 p) {
-  float f = 0.0, amp = 0.5;
-  for (int i = 0; i < 5; i++) {
-    f += amp * snoise(p);
-    p *= 2.1; amp *= 0.5;
-  }
-  return f;
-}
-
-// --- Layer functions ---
-
-// Delta (1-4 Hz): Slow deep tidal swells — deep indigo, navy
-vec3 deltaLayer(vec2 uv, float t) {
-  float speed = 0.15 * (1.0 - uCalm * 0.5);
-  float swell = fbm(uv * 1.2 + vec2(t * speed, t * speed * 0.7));
-  float swell2 = fbm(uv * 0.8 + vec2(-t * speed * 0.5, t * speed * 0.3));
-  float wave = swell * 0.6 + swell2 * 0.4;
-  wave = smoothstep(-0.2, 0.8, wave);
-
-  vec3 indigo = vec3(0.05, 0.02, 0.15);
-  vec3 navy   = vec3(0.02, 0.04, 0.12);
-  vec3 col = mix(navy, indigo, wave);
-  return col * (0.3 + uDelta * 0.7);
-}
-
-// Theta (4-8 Hz): Warm flowing plasma streams — amber, gold
-vec3 thetaLayer(vec2 uv, float t) {
-  float speed = 0.3 * (1.0 - uCalm * 0.3);
-  float flow = fbm(uv * 2.5 + vec2(t * speed * 1.2, -t * speed * 0.8));
-  float flow2 = fbm(uv * 3.5 + vec2(-t * speed, t * speed * 0.6) + flow * 0.4);
-
-  float stream = smoothstep(0.1, 0.6, flow) * smoothstep(0.0, 0.5, flow2);
-
-  vec3 amber = vec3(0.7, 0.4, 0.05);
-  vec3 gold  = vec3(0.9, 0.7, 0.15);
-  vec3 col = mix(amber, gold, flow2 * 0.5 + 0.5);
-
-  // Flowing plasma ribbons
-  float ribbon = abs(flow - flow2);
-  ribbon = smoothstep(0.0, 0.3, ribbon) * 0.6;
-  col = mix(col * stream, gold * 1.2, ribbon * 0.4);
-
-  return col * uTheta * 0.8;
-}
-
-// Alpha (8-13 Hz): Soft nebula clouds + breathing halos — teal, soft green
-vec3 alphaLayer(vec2 uv, float t) {
-  // Breathing effect
-  float breathe = 0.5 + 0.5 * sin(t * 1.2);
-  float breatheScale = 1.0 + breathe * uAlpha * 0.1;
-  vec2 buv = uv * breatheScale;
-
-  float cloud = fbm(buv * 2.0 + vec2(t * 0.15, t * 0.1));
-  float cloud2 = fbm(buv * 3.0 + vec2(-t * 0.12, t * 0.08));
-  float nebula = smoothstep(-0.1, 0.6, cloud * 0.6 + cloud2 * 0.4);
-
-  vec3 teal = vec3(0.05, 0.4, 0.45);
-  vec3 softGreen = vec3(0.15, 0.5, 0.3);
-  vec3 col = mix(teal, softGreen, cloud2 * 0.5 + 0.5);
-
-  // Breathing halo rings
-  float r = length(uv);
-  float halo = sin(r * 8.0 - t * 1.5) * 0.5 + 0.5;
-  halo = smoothstep(0.3, 0.7, halo) * exp(-r * 2.0);
-  col += halo * vec3(0.1, 0.3, 0.25) * breathe;
-
-  return col * nebula * uAlpha * 0.9;
-}
-
-// Beta (13-30 Hz): Sharp geometric edges + crystalline lattice — electric blue, white
-vec3 betaLayer(vec2 uv, float t) {
-  float speed = 0.4 + (1.0 - uCalm) * 0.4;
-
-  // Crystalline lattice via high-frequency noise
-  float lattice = snoise(uv * 8.0 + t * speed * 0.5);
-  float lattice2 = snoise(uv * 12.0 - t * speed * 0.3);
-
-  // Sharp geometric edges
-  float edge = abs(lattice - lattice2);
-  edge = smoothstep(0.0, 0.15, edge);
-
-  // Additional grid-like structure
-  float grid = snoise(uv * 15.0 + vec2(t * 0.2, 0.0));
-  grid = smoothstep(0.6, 0.8, abs(grid));
-
-  vec3 elecBlue = vec3(0.15, 0.4, 1.0);
-  vec3 white    = vec3(0.85, 0.9, 1.0);
-  vec3 col = mix(elecBlue, white, edge * 0.6);
-  col += grid * white * 0.3;
-
-  // Focus sharpens: more contrast and center spotlight
-  float focusSpot = exp(-length(uv) * (2.0 + uFocus * 3.0));
-  col += focusSpot * vec3(0.1, 0.2, 0.4) * uFocus;
-
-  return col * (edge * 0.7 + grid * 0.3) * uBeta * 0.7;
-}
-
-// Gamma (30-50 Hz): Fast scintillating sparkles — bright white, pink
-vec3 gammaLayer(vec2 uv, float t) {
-  float sparkle = snoise(uv * 30.0 + t * 4.0);
-  float sparkle2 = snoise(uv * 45.0 - t * 3.0);
-  float sparkle3 = snoise(uv * 60.0 + t * 5.5);
-
-  float s1 = smoothstep(0.5, 0.9, sparkle) * 0.8;
-  float s2 = smoothstep(0.6, 0.95, sparkle2) * 0.6;
-  float s3 = smoothstep(0.7, 1.0, sparkle3) * 1.2;
-
-  float combined = s1 + s2 + s3;
-
-  vec3 white = vec3(0.95, 0.95, 1.0);
-  vec3 pink  = vec3(1.0, 0.5, 0.7);
-  vec3 col = mix(white, pink, sparkle * 0.3 + 0.3);
-
-  return col * combined * uGamma;
-}
-
 void main() {
   vec2 uv = (gl_FragCoord.xy - uRes * 0.5) / min(uRes.x, uRes.y);
   float t = uTime * 0.3;
+  float r = length(uv);
 
-  // Hemispheric asymmetry from raw channels
-  float lateral = (uTP10 - uTP9) * 0.15;
-  uv.x += lateral;
+  // Breathing animation - rate modulated by calm
+  float breatheRate = 0.6 + uCalm * 0.4;
+  float breathe = 0.5 + 0.5 * sin(t * breatheRate);
 
-  // Frontal brightness
-  float frontalBright = (uAF7 + uAF8) * 0.5;
+  // === Central Orb ===
+  // Calm controls size and softness; Alpha expands orb softness
+  float orbRadius = 0.08 + uCalm * 0.25 + breathe * uCalm * 0.08;
+  float orbSoftness = 2.0 + (1.0 - uCalm) * 4.0 - uAlpha * 0.8;
+  float orb = exp(-pow(r / orbRadius, max(orbSoftness, 1.2)));
 
-  // Calm → warm color shift, motion speed reduction
-  // Focus → scene clarity (handled per-layer)
+  // Focus controls brightness and crispness
+  float focusCore = exp(-r * (5.0 + uFocus * 15.0));
+  float focusBright = 0.3 + uFocus * 0.7;
 
-  // Compose all layers additively
-  vec3 col = vec3(0.0);
+  // === Color ===
+  // Base: deep dark indigo at rest
+  vec3 restColor = vec3(0.02, 0.02, 0.06);
+  // Calm: soft teal/cyan
+  vec3 calmColor = vec3(0.04, 0.25, 0.32);
+  // Focus: bright blue-white
+  vec3 focusColor = vec3(0.5, 0.7, 1.0);
+  // Peak: luminous white
+  vec3 peakColor = vec3(0.85, 0.92, 1.0);
 
-  // Background: always-present dark base
-  col += vec3(0.01, 0.01, 0.03);
+  vec3 orbColor = mix(restColor, calmColor, uCalm);
+  orbColor = mix(orbColor, focusColor, uFocus * 0.6);
+  vec3 coreColor = mix(focusColor, peakColor, uFocus);
 
-  // Layer 1: Delta — deep tidal swells (background)
-  col += deltaLayer(uv, t);
+  // === Subtle organic texture ===
+  float noise = snoise(uv * 3.0 + t * 0.2) * 0.5 + 0.5;
+  float noiseDetail = snoise(uv * 8.0 - t * 0.15) * 0.5 + 0.5;
+  float organicMask = mix(noise, noiseDetail, 0.3);
 
-  // Layer 2: Theta — warm plasma streams
-  col += thetaLayer(uv, t);
+  // === Band-driven effects (subtle, complementary) ===
 
-  // Layer 3: Alpha — soft nebula + breathing halos
-  col += alphaLayer(uv, t);
+  // Delta: slow deep background pulsation (deep indigo glow)
+  float deltaPulse = 0.5 + 0.5 * sin(t * 0.15);
+  float deltaGlow = exp(-r * 1.8) * uDelta * 0.12 * deltaPulse;
+  vec3 deltaColor = vec3(0.08, 0.04, 0.2);
 
-  // Layer 4: Beta — crystalline lattice + sharp edges
-  col += betaLayer(uv, t);
+  // Theta: dreamy noise swirl texture (warm amber)
+  float thetaSwirl = snoise(uv * 2.0 + vec2(t * 0.08, t * 0.06)) * 0.5 + 0.5;
+  float thetaEffect = thetaSwirl * uTheta * 0.08 * exp(-r * 2.5);
+  vec3 thetaColor = vec3(0.3, 0.2, 0.05);
 
-  // Layer 5: Gamma — fast sparkles
-  col += gammaLayer(uv, t);
+  // Alpha: secondary concentric ring (soft purple)
+  float alphaRingR = orbRadius * 2.5;
+  float alphaRing = exp(-pow((r - alphaRingR) * 12.0, 2.0));
+  float alphaEffect = alphaRing * uAlpha * 0.15;
+  vec3 alphaColor = vec3(0.2, 0.1, 0.35);
 
-  // Frontal center brightness boost
-  float centerGlow = exp(-length(uv) * 3.0);
-  col += centerGlow * frontalBright * vec3(0.08, 0.1, 0.15);
+  // Beta: sharpen details with high-frequency noise (blue highlights)
+  float betaNoise = snoise(uv * 20.0 + t * 0.5) * 0.5 + 0.5;
+  float betaEffect = betaNoise * uBeta * 0.04 * exp(-r * 3.0);
+  vec3 betaColor = vec3(0.15, 0.3, 0.6);
 
-  // Focus → vivid contrast + center spotlight
-  float focusVividness = 1.0 + uFocus * 0.5;
-  col *= focusVividness;
-  float focusSpot = exp(-length(uv) * (1.5 + uFocus * 4.0));
-  col += focusSpot * uFocus * vec3(0.1, 0.12, 0.2) * 0.5;
+  // Gamma: sparkle effect near center (magenta)
+  float gammaSparkle = pow(snoise(uv * 40.0 + t * 2.0) * 0.5 + 0.5, 4.0);
+  float gammaEffect = gammaSparkle * uGamma * 0.2 * exp(-r * 5.0);
+  vec3 gammaColor = vec3(0.4, 0.1, 0.35);
 
-  // Calm → warmth tint
-  col = mix(col, col * vec3(1.15, 1.05, 0.9), uCalm * 0.3);
+  // === Compose ===
+  vec3 col = vec3(0.0); // pure black background
+
+  // Band-driven background layers
+  col += deltaGlow * deltaColor;
+  col += thetaEffect * thetaColor;
+  col += alphaEffect * alphaColor;
+
+  // Orb glow
+  col += orb * orbColor * (0.4 + organicMask * 0.2);
+
+  // Focus core (sharp bright center)
+  col += focusCore * coreColor * focusBright;
+
+  // Band-driven detail layers (on top of orb)
+  col += betaEffect * betaColor;
+  col += gammaEffect * gammaColor;
+
+  // Subtle ring
+  float ringRadius = orbRadius * 1.8 + uFocus * 0.1;
+  float ring = exp(-pow((r - ringRadius) * 15.0, 2.0));
+  vec3 ringColor = mix(calmColor * 0.3, focusColor * 0.4, uFocus);
+  col += ring * ringColor * (0.2 + uCalm * 0.3);
+
+  // Very subtle ambient glow at rest so it's not pure black
+  float ambientGlow = exp(-r * 2.5) * 0.03;
+  col += ambientGlow * restColor * 3.0;
 
   // Vignette
-  float vig = 1.0 - length(uv) * 0.5;
-  vig = smoothstep(0.0, 1.0, vig);
+  float vig = 1.0 - smoothstep(0.5, 1.2, r);
   col *= vig;
 
-  // Tone mapping (Reinhard)
-  col = col / (col + 0.5);
-  col = pow(col, vec3(0.9));
+  // Tone mapping
+  col = col / (col + 0.6);
+  col = pow(col, vec3(0.95));
 
   gl_FragColor = vec4(col, 1.0);
 }`;
@@ -934,7 +1004,7 @@ void main() {
 // Build Programs
 // ===========================================================================
 const uniformNames = ['uTime', 'uRes', 'uDelta', 'uTheta', 'uAlpha', 'uBeta', 'uGamma',
-                'uFocus', 'uCalm', 'uTP9', 'uAF7', 'uAF8', 'uTP10'];
+                'uFocus', 'uCalm'];
 
 // Single cosmic field program
 const cosmicProg = createProgram(VS, FS_COSMICFIELD);
@@ -948,262 +1018,27 @@ if (cosmicProg) {
 
 // Blur program
 const blurProg = createProgram(VS, FS_BLUR);
-const blurLocs = {
+const blurLocs = blurProg ? {
   pos: gl.getAttribLocation(blurProg, 'pos'),
   uTex: gl.getUniformLocation(blurProg, 'uTex'),
   uDir: gl.getUniformLocation(blurProg, 'uDir'),
-};
+} : null;
 
 // Composite program
 const compProg = createProgram(VS, FS_COMPOSITE);
-const compLocs = {
+const compLocs = compProg ? {
   pos: gl.getAttribLocation(compProg, 'pos'),
   uScene: gl.getUniformLocation(compProg, 'uScene'),
   uBloom: gl.getUniformLocation(compProg, 'uBloom'),
   uBloomIntensity: gl.getUniformLocation(compProg, 'uBloomIntensity'),
-};
+} : null;
 
-// Particle program
-const particleProg = createProgram(VS_PARTICLE, FS_PARTICLE);
-const particleLocs = {
-  aPos: gl.getAttribLocation(particleProg, 'aPos'),
-  aSize: gl.getAttribLocation(particleProg, 'aSize'),
-  aColor: gl.getAttribLocation(particleProg, 'aColor'),
-  aLife: gl.getAttribLocation(particleProg, 'aLife'),
-  uRes: gl.getUniformLocation(particleProg, 'uRes'),
-};
-
-// ===========================================================================
-// Particle System
-// ===========================================================================
-const MAX_PARTICLES = 200;
-const particles = [];
-
-function createParticle(opts) {
-  return {
-    x: opts.x || 0, y: opts.y || 0,
-    vx: opts.vx || 0, vy: opts.vy || 0,
-    size: opts.size || 4,
-    r: opts.r || 1, g: opts.g || 1, b: opts.b || 1, a: opts.a || 0.6,
-    life: 1.0,
-    decay: opts.decay || 0.01,
-  };
+if (!cosmicProg) {
+  console.error('Cosmic shader program failed to build.');
 }
-
-// Particle data buffers
-const pPosData = new Float32Array(MAX_PARTICLES * 2);
-const pSizeData = new Float32Array(MAX_PARTICLES);
-const pColorData = new Float32Array(MAX_PARTICLES * 4);
-const pLifeData = new Float32Array(MAX_PARTICLES);
-
-const pPosBuf = gl.createBuffer();
-const pSizeBuf = gl.createBuffer();
-const pColorBuf = gl.createBuffer();
-const pLifeBuf = gl.createBuffer();
-
-// Cosmic palette based on dominant band
-const BAND_COLORS = {
-  delta: [[0.25, 0.2, 0.6], [0.15, 0.1, 0.5], [0.3, 0.25, 0.7]],    // indigo
-  theta: [[0.9, 0.7, 0.15], [0.8, 0.55, 0.1], [1.0, 0.85, 0.3]],    // gold
-  alpha: [[0.1, 0.5, 0.5], [0.05, 0.4, 0.45], [0.2, 0.6, 0.4]],     // teal
-  beta:  [[0.2, 0.5, 1.0], [0.15, 0.4, 0.9], [0.4, 0.6, 1.0]],      // electric blue
-  gamma: [[0.95, 0.9, 1.0], [1.0, 0.6, 0.75], [0.9, 0.85, 0.95]],   // white/pink
-};
-
-function getCosmicColors() {
-  // Find dominant band
-  const bands = [
-    { key: 'delta', value: brain.delta },
-    { key: 'theta', value: brain.theta },
-    { key: 'alpha', value: brain.alpha },
-    { key: 'beta',  value: brain.beta  },
-    { key: 'gamma', value: brain.gamma },
-  ];
-  let dominant = bands[0];
-  for (let i = 1; i < bands.length; i++) {
-    if (bands[i].value > dominant.value) dominant = bands[i];
-  }
-
-  const domColors = BAND_COLORS[dominant.key];
-
-  // 60% dominant, 40% random from any band
-  const allColors = [];
-  for (const key in BAND_COLORS) {
-    allColors.push(...BAND_COLORS[key]);
-  }
-
-  const result = [];
-  for (let i = 0; i < 5; i++) {
-    if (Math.random() < 0.6) {
-      result.push(domColors[Math.floor(Math.random() * domColors.length)]);
-    } else {
-      result.push(allColors[Math.floor(Math.random() * allColors.length)]);
-    }
-  }
-  return result;
-}
-
-function spawnParticles(count, opts) {
-  const colors = getCosmicColors();
-  for (let i = 0; i < count; i++) {
-    if (particles.length >= MAX_PARTICLES) {
-      const deadIdx = particles.findIndex(p => p.life <= 0);
-      if (deadIdx === -1) break;
-      const c = colors[Math.floor(Math.random() * colors.length)];
-      particles[deadIdx] = createParticle({
-        ...opts,
-        x: opts.x !== undefined ? opts.x : (Math.random() * 2 - 1),
-        y: opts.y !== undefined ? opts.y : (Math.random() * 2 - 1),
-        r: c[0], g: c[1], b: c[2],
-      });
-    } else {
-      const c = colors[Math.floor(Math.random() * colors.length)];
-      particles.push(createParticle({
-        ...opts,
-        x: opts.x !== undefined ? opts.x : (Math.random() * 2 - 1),
-        y: opts.y !== undefined ? opts.y : (Math.random() * 2 - 1),
-        r: c[0], g: c[1], b: c[2],
-      }));
-    }
-  }
-}
-
-let lastSpawnTime = 0;
-
-function updateParticles(dt, time) {
-  if (time - lastSpawnTime > 0.15) {
-    lastSpawnTime = time;
-
-    // Gamma > 0.15: fast small sparkles from edges
-    if (brain.gamma > 0.15) {
-      const count = Math.floor(brain.gamma * 6);
-      for (let i = 0; i < count; i++) {
-        const edge = Math.random() > 0.5 ? 1.0 : -1.0;
-        spawnParticles(1, {
-          x: edge * (0.8 + Math.random() * 0.2),
-          y: Math.random() * 2 - 1,
-          vx: -edge * (0.3 + Math.random() * 0.5),
-          vy: (Math.random() - 0.5) * 0.3,
-          size: 2 + Math.random() * 3,
-          a: 0.7,
-          decay: 0.02 + Math.random() * 0.02,
-        });
-      }
-    }
-
-    // Alpha rising: gentle orbs floating up
-    if (brain.alpha > 0.2) {
-      const count = Math.floor(brain.alpha * 2);
-      spawnParticles(count, {
-        x: undefined,
-        y: -1.0 - Math.random() * 0.3,
-        vx: (Math.random() - 0.5) * 0.05,
-        vy: 0.1 + Math.random() * 0.15,
-        size: 8 + Math.random() * 12,
-        a: 0.3,
-        decay: 0.005,
-      });
-    }
-
-    // Beta high: quick horizontal streaks
-    if (brain.beta > 0.25) {
-      const dir = Math.random() > 0.5 ? 1 : -1;
-      spawnParticles(1, {
-        x: -dir,
-        y: Math.random() * 1.4 - 0.7,
-        vx: dir * (0.5 + Math.random() * 0.8),
-        vy: (Math.random() - 0.5) * 0.1,
-        size: 3 + Math.random() * 4,
-        a: 0.5,
-        decay: 0.025,
-      });
-    }
-
-    // Theta high: large warm drifting particles
-    if (brain.theta > 0.25) {
-      spawnParticles(1, {
-        x: undefined,
-        y: undefined,
-        vx: (Math.random() - 0.5) * 0.03,
-        vy: (Math.random() - 0.5) * 0.03,
-        size: 12 + Math.random() * 15,
-        a: 0.25,
-        decay: 0.003,
-      });
-    }
-  }
-
-  // Focus spike: converge toward center
-  const focusAttract = brain.focus > 0.6 ? (brain.focus - 0.6) * 2.0 : 0;
-
-  for (let i = particles.length - 1; i >= 0; i--) {
-    const p = particles[i];
-    p.life -= p.decay;
-    if (p.life <= 0) continue;
-
-    if (focusAttract > 0) {
-      p.vx -= p.x * focusAttract * 0.01;
-      p.vy -= p.y * focusAttract * 0.01;
-    }
-
-    p.x += p.vx * dt * 60;
-    p.y += p.vy * dt * 60;
-    p.vx *= 0.995;
-    p.vy *= 0.995;
-  }
-}
-
-function renderParticles() {
-  let count = 0;
-  for (let i = 0; i < particles.length; i++) {
-    const p = particles[i];
-    if (p.life <= 0) continue;
-    pPosData[count * 2] = p.x;
-    pPosData[count * 2 + 1] = p.y;
-    pSizeData[count] = p.size;
-    pColorData[count * 4] = p.r;
-    pColorData[count * 4 + 1] = p.g;
-    pColorData[count * 4 + 2] = p.b;
-    pColorData[count * 4 + 3] = p.a;
-    pLifeData[count] = p.life;
-    count++;
-  }
-
-  if (count === 0) return;
-
-  gl.useProgram(particleProg);
-  gl.enable(gl.BLEND);
-  gl.blendFunc(gl.ONE, gl.ONE);
-
-  gl.uniform2f(particleLocs.uRes, canvas.width, canvas.height);
-
-  gl.bindBuffer(gl.ARRAY_BUFFER, pPosBuf);
-  gl.bufferData(gl.ARRAY_BUFFER, pPosData, gl.DYNAMIC_DRAW);
-  gl.enableVertexAttribArray(particleLocs.aPos);
-  gl.vertexAttribPointer(particleLocs.aPos, 2, gl.FLOAT, false, 0, 0);
-
-  gl.bindBuffer(gl.ARRAY_BUFFER, pSizeBuf);
-  gl.bufferData(gl.ARRAY_BUFFER, pSizeData, gl.DYNAMIC_DRAW);
-  gl.enableVertexAttribArray(particleLocs.aSize);
-  gl.vertexAttribPointer(particleLocs.aSize, 1, gl.FLOAT, false, 0, 0);
-
-  gl.bindBuffer(gl.ARRAY_BUFFER, pColorBuf);
-  gl.bufferData(gl.ARRAY_BUFFER, pColorData, gl.DYNAMIC_DRAW);
-  gl.enableVertexAttribArray(particleLocs.aColor);
-  gl.vertexAttribPointer(particleLocs.aColor, 4, gl.FLOAT, false, 0, 0);
-
-  gl.bindBuffer(gl.ARRAY_BUFFER, pLifeBuf);
-  gl.bufferData(gl.ARRAY_BUFFER, pLifeData, gl.DYNAMIC_DRAW);
-  gl.enableVertexAttribArray(particleLocs.aLife);
-  gl.vertexAttribPointer(particleLocs.aLife, 1, gl.FLOAT, false, 0, 0);
-
-  gl.drawArrays(gl.POINTS, 0, count);
-
-  gl.disable(gl.BLEND);
-  gl.disableVertexAttribArray(particleLocs.aPos);
-  gl.disableVertexAttribArray(particleLocs.aSize);
-  gl.disableVertexAttribArray(particleLocs.aColor);
-  gl.disableVertexAttribArray(particleLocs.aLife);
+if (!blurProg || !compProg) {
+  bloomSupported = false;
+  console.warn('Bloom shaders unavailable, running without bloom.');
 }
 
 // ===========================================================================
@@ -1217,7 +1052,7 @@ setTimeout(() => {
   const hint = document.getElementById('controls-hint');
   if (hint) hint.style.opacity = '0';
   setTimeout(() => { if (hint) hint.remove(); }, 2000);
-}, 6000);
+}, CONFIG.controlsHintTimeout);
 
 // ===========================================================================
 // Keyboard Controls
@@ -1252,10 +1087,6 @@ function setSceneUniforms(time) {
   gl.uniform1f(cosmicLocs.uGamma, brain.gamma);
   gl.uniform1f(cosmicLocs.uFocus, brain.focus);
   gl.uniform1f(cosmicLocs.uCalm, brain.calm);
-  gl.uniform1f(cosmicLocs.uTP9, brain.raw[0]);
-  gl.uniform1f(cosmicLocs.uAF7, brain.raw[1]);
-  gl.uniform1f(cosmicLocs.uAF8, brain.raw[2]);
-  gl.uniform1f(cosmicLocs.uTP10, brain.raw[3]);
 }
 
 function renderSceneToFBO(fbo, time) {
@@ -1270,7 +1101,7 @@ function renderSceneToFBO(fbo, time) {
 }
 
 function applyBloom(sceneFBO) {
-  if (!bloomSupported || !fboBloomH || !fboBloomV) return;
+  if (!bloomSupported || !fboBloomH || !fboBloomV || !blurProg || !blurLocs) return;
 
   gl.bindFramebuffer(gl.FRAMEBUFFER, fboBloomH.fb);
   gl.viewport(0, 0, fboBloomH.w, fboBloomH.h);
@@ -1289,6 +1120,10 @@ function applyBloom(sceneFBO) {
 }
 
 function compositeToScreen(sceneFBO, bloomFBO, bloomIntensity) {
+  if (!compProg || !compLocs) {
+    renderSceneToFBO(null, performance.now() / 1000 - startTime);
+    return;
+  }
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   gl.viewport(0, 0, canvas.width, canvas.height);
   gl.useProgram(compProg);
@@ -1318,28 +1153,20 @@ function render() {
 
   const now = performance.now() / 1000;
   const time = now - startTime;
-  const dt = Math.min(now - lastFrameTime, 0.05);
   lastFrameTime = now;
 
-  if (frameCount % 3 === 0) updateHUD();
+  if (frameCount % CONFIG.hudUpdateInterval === 0) updateHUD();
   frameCount++;
 
-  updateParticles(dt, time);
+  const bloomIntensity = CONFIG.bloomBase + brain.focus * CONFIG.bloomFocusScale + brain.calm * CONFIG.bloomCalmScale;
 
-  const bloomIntensity = 0.25 + brain.gamma * 0.5 + brain.focus * 0.3 + brain.alpha * 0.2;
-
-  if (bloomSupported && fboScene) {
+  if (bloomSupported && fboScene && blurProg && compProg) {
     renderSceneToFBO(fboScene, time);
     applyBloom(fboScene);
     compositeToScreen(fboScene, fboBloomV, bloomIntensity);
   } else {
     renderSceneToFBO(null, time);
   }
-
-  // Particles on top (additive, directly to screen)
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  gl.viewport(0, 0, canvas.width, canvas.height);
-  renderParticles();
 }
 
 render();

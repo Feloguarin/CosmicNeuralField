@@ -1,0 +1,7 @@
+brainflow>=5.10.0
+numpy>=1.21.0
+scipy>=1.7.0
+websockets>=12.0
+bleak>=0.21.0        # optional: custom BLE fallback
+python-osc>=1.8.0   # optional: OSC forwarding to MuseLab
+pytest>=7.0.0        # dev: running tests

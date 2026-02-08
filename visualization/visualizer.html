@@ -1,0 +1,1392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cosmic Neural Field</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: #000; }
+canvas#c { display: block; width: 100%; height: 100%; }
+
+/* --- Intro Overlay --- */
+#intro {
+  position: fixed;
+  top: 0; left: 0; right: 0; bottom: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(ellipse at center, #0a0a1a 0%, #000 100%);
+  transition: opacity 1.5s ease;
+  pointer-events: none;
+}
+#intro.fade-out { opacity: 0; }
+#intro.hidden { display: none; }
+
+.intro-ring {
+  width: 160px; height: 160px;
+  position: relative;
+  margin-bottom: 40px;
+}
+
+.intro-ring svg {
+  width: 100%; height: 100%;
+  transform: rotate(-90deg);
+}
+
+.intro-ring .ring-bg {
+  fill: none;
+  stroke: rgba(255,255,255,0.06);
+  stroke-width: 2;
+}
+.intro-ring .ring-progress {
+  fill: none;
+  stroke: url(#ringGrad);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-dasharray: 440;
+  stroke-dashoffset: 440;
+  transition: stroke-dashoffset 0.6s ease-out;
+}
+
+.intro-circle {
+  position: absolute;
+  top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+  width: 60px; height: 60px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(100,140,255,0.25) 0%, transparent 70%);
+  animation: breathe 3s ease-in-out infinite;
+}
+
+@keyframes breathe {
+  0%, 100% { transform: translate(-50%, -50%) scale(0.85); opacity: 0.5; }
+  50% { transform: translate(-50%, -50%) scale(1.2); opacity: 1; }
+}
+
+.intro-circle.found {
+  animation: found-pulse 0.6s ease-out forwards;
+  background: radial-gradient(circle, rgba(74,222,128,0.4) 0%, transparent 70%);
+}
+
+@keyframes found-pulse {
+  0% { transform: translate(-50%, -50%) scale(1); }
+  50% { transform: translate(-50%, -50%) scale(1.6); opacity: 1; }
+  100% { transform: translate(-50%, -50%) scale(1.1); opacity: 0.8; }
+}
+
+.intro-text {
+  font-family: 'SF Mono', 'Fira Code', 'Cascadia Code', monospace;
+  font-size: 14px;
+  color: rgba(255,255,255,0.6);
+  letter-spacing: 1px;
+  text-align: center;
+  transition: all 0.4s ease;
+}
+
+.intro-subtext {
+  font-family: 'SF Mono', monospace;
+  font-size: 11px;
+  color: rgba(255,255,255,0.25);
+  margin-top: 12px;
+  letter-spacing: 0.5px;
+}
+
+/* --- HUD --- */
+#hud {
+  position: fixed;
+  top: 0; left: 0; right: 0;
+  padding: 20px 28px;
+  font-family: 'SF Mono', 'Fira Code', 'Cascadia Code', monospace;
+  color: rgba(255,255,255,0.85);
+  pointer-events: none;
+  z-index: 10;
+  transition: opacity 0.4s ease;
+}
+#hud.hidden { opacity: 0; }
+
+.hud-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+
+.hud-left { display: flex; flex-direction: column; gap: 6px; }
+
+.status-line {
+  font-size: 11px;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.status-dot {
+  width: 7px; height: 7px;
+  border-radius: 50%;
+  background: #555;
+  transition: background 0.3s;
+}
+.status-dot.connected { background: #4ade80; box-shadow: 0 0 6px #4ade80; }
+.status-dot.connecting { background: #facc15; animation: pulse-dot 1s infinite; }
+
+@keyframes pulse-dot {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+
+.mode-label {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 1px;
+  opacity: 0.7;
+}
+
+#brainState {
+  font-size: 11px;
+  letter-spacing: 1.5px;
+  opacity: 0.5;
+  margin-top: 2px;
+  transition: opacity 0.4s ease, color 0.6s ease;
+}
+
+/* Channel status indicators */
+.channel-status {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+  align-items: center;
+}
+.channel-dot {
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  background: #4ade80;
+  transition: background 0.3s, box-shadow 0.3s;
+}
+.channel-dot.artifact { background: #ef4444; box-shadow: 0 0 4px rgba(239,68,68,0.5); }
+.channel-dot.weak { background: #facc15; }
+.channel-name {
+  font-size: 8px;
+  letter-spacing: 0.5px;
+  opacity: 0.35;
+  margin-right: 4px;
+}
+
+.hud-right { text-align: right; }
+
+.metrics-row {
+  display: flex;
+  gap: 20px;
+  align-items: flex-end;
+  margin-bottom: 8px;
+}
+
+.metric-block {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.metric-label {
+  font-size: 9px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  opacity: 0.5;
+}
+.metric-value {
+  font-size: 22px;
+  font-weight: 300;
+  letter-spacing: -0.5px;
+}
+
+.bands-container {
+  display: flex;
+  gap: 6px;
+  align-items: flex-end;
+  height: 60px;
+  transition: opacity 0.5s ease;
+}
+.bands-container.stale { opacity: 0.35; }
+.band {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  width: 32px;
+}
+.band-bar-bg {
+  width: 6px;
+  height: 50px;
+  background: rgba(255,255,255,0.08);
+  border-radius: 3px;
+  position: relative;
+  overflow: hidden;
+}
+.band-bar-fill {
+  position: absolute;
+  bottom: 0; left: 0; right: 0;
+  border-radius: 3px;
+  transition: height 0.15s ease-out;
+}
+.band-label {
+  font-size: 8px;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  opacity: 0.4;
+}
+
+.band-delta .band-bar-fill { background: linear-gradient(to top, #6366f1, #818cf8); }
+.band-theta .band-bar-fill { background: linear-gradient(to top, #f59e0b, #fbbf24); }
+.band-alpha .band-bar-fill { background: linear-gradient(to top, #8b5cf6, #a78bfa); }
+.band-beta  .band-bar-fill { background: linear-gradient(to top, #3b82f6, #60a5fa); }
+.band-gamma .band-bar-fill { background: linear-gradient(to top, #ec4899, #f472b6); }
+
+/* --- Demo Badge --- */
+#demo-badge {
+  position: fixed;
+  top: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: 'SF Mono', monospace;
+  font-size: 10px;
+  letter-spacing: 2px;
+  color: #f97316;
+  border: 1px solid rgba(249,115,22,0.4);
+  padding: 4px 14px;
+  border-radius: 4px;
+  background: rgba(249,115,22,0.08);
+  z-index: 15;
+  display: none;
+  pointer-events: none;
+}
+
+#controls-hint {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: 'SF Mono', monospace;
+  font-size: 11px;
+  color: rgba(255,255,255,0.3);
+  pointer-events: none;
+  z-index: 10;
+  transition: opacity 2s ease;
+}
+
+/* --- Reconnect Button --- */
+#reconnect-btn {
+  position: fixed;
+  bottom: 40px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: 'SF Mono', 'Fira Code', monospace;
+  font-size: 11px;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: rgba(255,255,255,0.7);
+  background: rgba(255,255,255,0.06);
+  border: 1px solid rgba(255,255,255,0.15);
+  padding: 10px 28px;
+  border-radius: 6px;
+  cursor: pointer;
+  z-index: 20;
+  display: none;
+  transition: all 0.25s ease;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+#reconnect-btn:hover {
+  background: rgba(255,255,255,0.12);
+  border-color: rgba(255,255,255,0.3);
+  color: rgba(255,255,255,0.95);
+}
+#reconnect-btn:active {
+  transform: translateX(-50%) scale(0.96);
+}
+#reconnect-btn.connecting {
+  pointer-events: none;
+  color: rgba(250,204,21,0.7);
+  border-color: rgba(250,204,21,0.3);
+}
+
+/* --- Waveform & Spectrum Panels --- */
+.data-panel {
+  position: fixed;
+  bottom: 12px;
+  z-index: 10;
+  pointer-events: none;
+  background: rgba(0,0,0,0.5);
+  border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 6px;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  transition: opacity 0.4s ease;
+}
+.data-panel.hidden { opacity: 0; }
+
+#waveform-panel {
+  left: 16px;
+  width: 320px;
+  height: 160px;
+}
+
+#spectrum-panel {
+  right: 16px;
+  width: 320px;
+  height: 160px;
+}
+
+.panel-title {
+  position: absolute;
+  top: 6px;
+  left: 10px;
+  font-family: 'SF Mono', monospace;
+  font-size: 8px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: rgba(255,255,255,0.3);
+}
+
+.panel-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<!-- Intro Overlay -->
+<div id="intro">
+  <div class="intro-ring">
+    <svg viewBox="0 0 160 160">
+      <defs>
+        <linearGradient id="ringGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#818cf8"/>
+          <stop offset="50%" stop-color="#6366f1"/>
+          <stop offset="100%" stop-color="#4ade80"/>
+        </linearGradient>
+      </defs>
+      <circle class="ring-bg" cx="80" cy="80" r="70"/>
+      <circle class="ring-progress" id="ringProgress" cx="80" cy="80" r="70"/>
+    </svg>
+    <div class="intro-circle" id="introCircle"></div>
+  </div>
+  <div class="intro-text" id="introText">Scanning for your Muse...</div>
+  <div class="intro-subtext" id="introSubtext">Make sure headband is powered on</div>
+</div>
+
+<!-- HUD -->
+<div id="hud">
+  <div class="hud-top">
+    <div class="hud-left">
+      <div class="status-line">
+        <div class="status-dot" id="statusDot"></div>
+        <span id="statusText">CONNECTING</span>
+      </div>
+      <div class="mode-label">COSMIC NEURAL FIELD</div>
+      <div id="brainState">RESTING</div>
+      <div class="channel-status" id="channelStatus">
+        <span class="channel-name">TP9</span><div class="channel-dot" id="ch-0"></div>
+        <span class="channel-name">AF7</span><div class="channel-dot" id="ch-1"></div>
+        <span class="channel-name">AF8</span><div class="channel-dot" id="ch-2"></div>
+        <span class="channel-name">TP10</span><div class="channel-dot" id="ch-3"></div>
+      </div>
+    </div>
+    <div class="hud-right">
+      <div class="metrics-row">
+        <div class="metric-block">
+          <div class="metric-label">Focus</div>
+          <div class="metric-value" id="focusVal">--</div>
+        </div>
+        <div class="metric-block">
+          <div class="metric-label">Calm</div>
+          <div class="metric-value" id="calmVal">--</div>
+        </div>
+      </div>
+      <div class="bands-container" id="bandsContainer">
+        <div class="band band-delta">
+          <div class="band-bar-bg"><div class="band-bar-fill" id="bar-delta"></div></div>
+          <div class="band-label">&delta;</div>
+        </div>
+        <div class="band band-theta">
+          <div class="band-bar-bg"><div class="band-bar-fill" id="bar-theta"></div></div>
+          <div class="band-label">&theta;</div>
+        </div>
+        <div class="band band-alpha">
+          <div class="band-bar-bg"><div class="band-bar-fill" id="bar-alpha"></div></div>
+          <div class="band-label">&alpha;</div>
+        </div>
+        <div class="band band-beta">
+          <div class="band-bar-bg"><div class="band-bar-fill" id="bar-beta"></div></div>
+          <div class="band-label">&beta;</div>
+        </div>
+        <div class="band band-gamma">
+          <div class="band-bar-bg"><div class="band-bar-fill" id="bar-gamma"></div></div>
+          <div class="band-label">&gamma;</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="demo-badge">DEMO</div>
+<button id="reconnect-btn" onclick="manualReconnect()">Reconnect</button>
+<div id="controls-hint">F: fullscreen &middot; H: toggle HUD &middot; W: waveforms &middot; S: spectrum</div>
+
+<!-- Waveform Panel -->
+<div class="data-panel" id="waveform-panel">
+  <div class="panel-title">Waveforms</div>
+  <canvas class="panel-canvas" id="waveformCanvas"></canvas>
+</div>
+
+<!-- Spectrum Panel -->
+<div class="data-panel" id="spectrum-panel">
+  <div class="panel-title">Spectrum</div>
+  <canvas class="panel-canvas" id="spectrumCanvas"></canvas>
+</div>
+
+<script>
+// ===========================================================================
+// Configuration
+// ===========================================================================
+const CONFIG = {
+  wsUrl: 'ws://localhost:8765',
+  tauMetric: 0.3,
+  tauBand: 0.25,
+  tauRaw: 0.15,
+  reconnectInitial: 1000,
+  reconnectMax: 30000,
+  reconnectMultiplier: 1.5,
+  staleThreshold: 3000,
+  hudUpdateInterval: 1,
+  controlsHintTimeout: 6000,
+  bloomBase: 0.15,
+  bloomFocusScale: 0.25,
+  bloomCalmScale: 0.15,
+  rawMaxInitial: 100,
+  rawMaxDecay: 0.995,
+};
+
+// ===========================================================================
+// WebSocket Client + EMA Smoothing
+// ===========================================================================
+const brain = {
+  delta: 0, theta: 0, alpha: 0, beta: 0, gamma: 0,
+  focus: 0, calm: 0,
+  raw: [0, 0, 0, 0],
+  connected: false,
+  calibrating: false,
+  calibrationProgress: 0,
+  signalQuality: 1.0,
+  artifactChannels: [],
+  waveforms: null,
+  spectrum: null,
+};
+const target = { delta: 0, theta: 0, alpha: 0, beta: 0, gamma: 0, focus: 0, calm: 0, raw: [0,0,0,0] };
+
+const rawMax = [CONFIG.rawMaxInitial, CONFIG.rawMaxInitial, CONFIG.rawMaxInitial, CONFIG.rawMaxInitial];
+
+function lerp(a, b, t) { return a + (b - a) * t; }
+
+function emaAlpha(dt, tau) {
+  return 1.0 - Math.exp(-dt / tau);
+}
+
+let lastSmoothTime = performance.now() / 1000;
+
+function smoothBrain() {
+  const now = performance.now() / 1000;
+  const dt = Math.min(now - lastSmoothTime, 0.1);
+  lastSmoothTime = now;
+
+  const aMetric = emaAlpha(dt, CONFIG.tauMetric);
+  const aBand = emaAlpha(dt, CONFIG.tauBand);
+  const aRaw = emaAlpha(dt, CONFIG.tauRaw);
+
+  brain.delta = lerp(brain.delta, target.delta, aBand);
+  brain.theta = lerp(brain.theta, target.theta, aBand);
+  brain.alpha = lerp(brain.alpha, target.alpha, aBand);
+  brain.beta  = lerp(brain.beta,  target.beta,  aBand);
+  brain.gamma = lerp(brain.gamma, target.gamma, aBand);
+  brain.focus = lerp(brain.focus, target.focus, aMetric);
+  brain.calm  = lerp(brain.calm,  target.calm,  aMetric);
+  for (let i = 0; i < 4; i++) {
+    brain.raw[i] = lerp(brain.raw[i], target.raw[i], aRaw);
+  }
+}
+
+let ws = null;
+let reconnectTimeout = null;
+let reconnectDelay = CONFIG.reconnectInitial;
+let isDemo = false;
+let lastDataTime = 0;
+let introVisible = true;
+let connectionState = 'waiting';
+
+function updateIntro(state, data) {
+  const intro = document.getElementById('intro');
+  const text = document.getElementById('introText');
+  const subtext = document.getElementById('introSubtext');
+  const circle = document.getElementById('introCircle');
+  const ring = document.getElementById('ringProgress');
+
+  if (!intro || intro.classList.contains('hidden')) return;
+
+  connectionState = state;
+
+  switch (state) {
+    case 'scanning': {
+      const progress = data.progress || 0;
+      const offset = 440 * (1 - progress);
+      ring.style.strokeDashoffset = offset;
+      text.textContent = 'Scanning for your Muse...';
+      subtext.textContent = `${Math.round(progress * 100)}%`;
+      break;
+    }
+    case 'found': {
+      ring.style.strokeDashoffset = '0';
+      circle.classList.add('found');
+      text.textContent = `Found ${data.device || 'Muse'}`;
+      subtext.textContent = '';
+      break;
+    }
+    case 'connecting': {
+      text.textContent = 'Connecting...';
+      subtext.textContent = 'Establishing BLE link';
+      break;
+    }
+    case 'initializing': {
+      text.textContent = 'Initializing sensors...';
+      subtext.textContent = 'Configuring EEG channels';
+      break;
+    }
+    case 'streaming': {
+      text.textContent = 'Connected';
+      subtext.textContent = '';
+      fadeOutIntro();
+      break;
+    }
+    case 'calibrating': {
+      const progress = data.calibration_progress || 0;
+      const offset = 440 * (1 - progress);
+      ring.style.strokeDashoffset = offset;
+      text.textContent = 'Calibrating baseline...';
+      subtext.textContent = `Relax and breathe normally — ${Math.round(progress * 100)}%`;
+      break;
+    }
+    case 'demo': {
+      isDemo = true;
+      document.getElementById('demo-badge').style.display = 'block';
+      text.textContent = 'No headset found';
+      subtext.textContent = 'Entering demo mode...';
+      ring.style.strokeDashoffset = '0';
+      setTimeout(fadeOutIntro, 1200);
+      break;
+    }
+  }
+}
+
+function fadeOutIntro() {
+  const intro = document.getElementById('intro');
+  if (!intro || !introVisible) return;
+  introVisible = false;
+  intro.classList.add('fade-out');
+  setTimeout(() => { intro.classList.add('hidden'); }, 1600);
+}
+
+function connectWS() {
+  if (ws && ws.readyState <= 1) return;
+  ws = new WebSocket(CONFIG.wsUrl);
+
+  ws.onopen = () => {
+    brain.connected = true;
+    brain.signalQuality = 1.0;
+    reconnectDelay = CONFIG.reconnectInitial;
+    document.getElementById('statusDot').className = 'status-dot connected';
+    document.getElementById('statusText').textContent = 'CONNECTED';
+    hideReconnectBtn();
+  };
+
+  ws.onmessage = (evt) => {
+    try {
+      const d = JSON.parse(evt.data);
+
+      if (d.type === 'status') {
+        updateIntro(d.state, d);
+        return;
+      }
+
+      if (introVisible) fadeOutIntro();
+
+      lastDataTime = performance.now();
+
+      if (d.mode === 'demo' && !isDemo) {
+        isDemo = true;
+        document.getElementById('demo-badge').style.display = 'block';
+      }
+
+      if (d.bands) {
+        target.delta = d.bands.delta || 0;
+        target.theta = d.bands.theta || 0;
+        target.alpha = d.bands.alpha || 0;
+        target.beta  = d.bands.beta  || 0;
+        target.gamma = d.bands.gamma || 0;
+      }
+      if (d.focus !== undefined) target.focus = d.focus;
+      if (d.calm  !== undefined) target.calm  = d.calm;
+
+      if (d.calibrating !== undefined) {
+        brain.calibrating = d.calibrating;
+        brain.calibrationProgress = d.calibration_progress || 0;
+      }
+
+      if (d.signal_quality !== undefined) {
+        brain.signalQuality = d.signal_quality;
+      }
+
+      if (d.artifact_channels !== undefined) {
+        brain.artifactChannels = d.artifact_channels;
+      }
+
+      // Waveform data
+      if (d.waveforms) {
+        brain.waveforms = d.waveforms;
+      }
+
+      // Spectrum data
+      if (d.spectrum) {
+        brain.spectrum = d.spectrum;
+      }
+
+      if (d.raw) {
+        for (let i = 0; i < Math.min(4, d.raw.length); i++) {
+          const v = d.raw[i];
+          if (v > rawMax[i]) {
+            rawMax[i] = v;
+          } else {
+            rawMax[i] = rawMax[i] * CONFIG.rawMaxDecay + v * (1 - CONFIG.rawMaxDecay);
+          }
+          target.raw[i] = Math.min(1.0, v / Math.max(rawMax[i], 1));
+        }
+      }
+    } catch(e) { console.warn('WS parse:', e); }
+  };
+
+  ws.onclose = () => {
+    brain.connected = false;
+    target.delta = 0; target.theta = 0; target.alpha = 0;
+    target.beta = 0; target.gamma = 0;
+    target.focus = 0; target.calm = 0;
+    target.raw = [0, 0, 0, 0];
+    document.getElementById('statusDot').className = 'status-dot connecting';
+    document.getElementById('statusText').textContent = 'DISCONNECTED';
+    showReconnectBtn();
+
+    if (reconnectTimeout) clearTimeout(reconnectTimeout);
+    reconnectTimeout = setTimeout(() => {
+      ws = null;
+      connectWS();
+    }, reconnectDelay);
+    reconnectDelay = Math.min(reconnectDelay * CONFIG.reconnectMultiplier, CONFIG.reconnectMax);
+  };
+
+  ws.onerror = () => { ws.close(); };
+}
+
+function showReconnectBtn() {
+  const btn = document.getElementById('reconnect-btn');
+  btn.style.display = 'block';
+  btn.textContent = 'Reconnect';
+  btn.classList.remove('connecting');
+}
+
+function hideReconnectBtn() {
+  const btn = document.getElementById('reconnect-btn');
+  btn.style.display = 'none';
+  btn.classList.remove('connecting');
+}
+
+function manualReconnect() {
+  const btn = document.getElementById('reconnect-btn');
+  btn.textContent = 'Connecting...';
+  btn.classList.add('connecting');
+  reconnectDelay = CONFIG.reconnectInitial;
+  if (reconnectTimeout) clearTimeout(reconnectTimeout);
+  if (ws) { ws.onclose = null; ws.onerror = null; ws.close(); }
+  ws = null;
+  connectWS();
+}
+
+connectWS();
+
+// ===========================================================================
+// HUD Updates + Brain State + Channel Status
+// ===========================================================================
+function getDominantState() {
+  const bands = [
+    { name: 'DEEP REST',       value: brain.delta },
+    { name: 'MEDITATIVE',      value: brain.theta },
+    { name: 'RELAXED',         value: brain.alpha },
+    { name: 'FOCUSED',         value: brain.beta  },
+    { name: 'PEAK COGNITION',  value: brain.gamma },
+  ];
+  let best = bands[0];
+  for (let i = 1; i < bands.length; i++) {
+    if (bands[i].value > best.value) best = bands[i];
+  }
+  if (best.value < 0.05) return 'RESTING';
+  return best.name;
+}
+
+function updateChannelStatus() {
+  const artifacts = brain.artifactChannels || [];
+  for (let i = 0; i < 4; i++) {
+    const dot = document.getElementById('ch-' + i);
+    if (!dot) continue;
+    if (artifacts.includes(i)) {
+      dot.className = 'channel-dot artifact';
+    } else if (brain.raw[i] < 0.1) {
+      dot.className = 'channel-dot weak';
+    } else {
+      dot.className = 'channel-dot';
+    }
+  }
+}
+
+function updateHUD() {
+  const stale = lastDataTime > 0 && (performance.now() - lastDataTime > CONFIG.staleThreshold);
+  const container = document.getElementById('bandsContainer');
+  if (container) container.classList.toggle('stale', stale);
+
+  const showData = brain.connected && !stale;
+  document.getElementById('focusVal').textContent =
+    showData ? Math.round(brain.focus * 100) + '%' : '--';
+  document.getElementById('calmVal').textContent =
+    showData ? Math.round(brain.calm * 100) + '%' : '--';
+
+  const bands = ['delta', 'theta', 'alpha', 'beta', 'gamma'];
+  for (const b of bands) {
+    const el = document.getElementById('bar-' + b);
+    if (el) el.style.height = (brain[b] * 100) + '%';
+  }
+
+  if (brain.calibrating) {
+    const stateEl = document.getElementById('brainState');
+    if (stateEl) {
+      stateEl.textContent = `CALIBRATING ${Math.round(brain.calibrationProgress * 100)}%`;
+      stateEl.style.color = '#facc15';
+    }
+  } else {
+    const stateEl = document.getElementById('brainState');
+    if (stateEl) {
+      stateEl.textContent = showData ? getDominantState() : 'RESTING';
+      stateEl.style.color = '';
+    }
+  }
+
+  if (brain.connected && brain.signalQuality < 0.3) {
+    document.getElementById('statusDot').className = 'status-dot connecting';
+    document.getElementById('statusText').textContent = 'WEAK SIGNAL';
+  } else if (brain.connected) {
+    document.getElementById('statusDot').className = 'status-dot connected';
+    document.getElementById('statusText').textContent = 'CONNECTED';
+  }
+
+  updateChannelStatus();
+}
+
+// ===========================================================================
+// Waveform Panel (2D Canvas)
+// ===========================================================================
+const waveformCanvas = document.getElementById('waveformCanvas');
+const wfCtx = waveformCanvas.getContext('2d');
+const CHANNEL_COLORS = ['#818cf8', '#fbbf24', '#a78bfa', '#60a5fa'];
+const CHANNEL_NAMES = ['TP9', 'AF7', 'AF8', 'TP10'];
+
+function resizePanel(canvas) {
+  const rect = canvas.parentElement.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = rect.width * dpr;
+  canvas.height = rect.height * dpr;
+  canvas.style.width = rect.width + 'px';
+  canvas.style.height = rect.height + 'px';
+}
+
+function drawWaveforms() {
+  if (!brain.waveforms) return;
+  resizePanel(waveformCanvas);
+
+  const w = waveformCanvas.width;
+  const h = waveformCanvas.height;
+  const dpr = window.devicePixelRatio || 1;
+  const padTop = 18 * dpr;
+  const padBottom = 4 * dpr;
+  const drawH = h - padTop - padBottom;
+
+  wfCtx.clearRect(0, 0, w, h);
+
+  const channelKeys = Object.keys(brain.waveforms);
+  const nChannels = channelKeys.length;
+  if (nChannels === 0) return;
+
+  const chHeight = drawH / nChannels;
+
+  for (let ci = 0; ci < nChannels; ci++) {
+    const key = channelKeys[ci];
+    const samples = brain.waveforms[key];
+    if (!samples || samples.length < 2) continue;
+
+    const yCenter = padTop + chHeight * ci + chHeight / 2;
+    const color = CHANNEL_COLORS[ci % CHANNEL_COLORS.length];
+
+    // Find range for normalization
+    let maxAbs = 0;
+    for (let i = 0; i < samples.length; i++) {
+      const a = Math.abs(samples[i]);
+      if (a > maxAbs) maxAbs = a;
+    }
+    if (maxAbs < 1) maxAbs = 1;
+    const scale = (chHeight * 0.4) / maxAbs;
+
+    wfCtx.beginPath();
+    wfCtx.strokeStyle = color;
+    wfCtx.lineWidth = 1.2 * dpr;
+    wfCtx.globalAlpha = 0.8;
+
+    for (let i = 0; i < samples.length; i++) {
+      const x = (i / (samples.length - 1)) * w;
+      const y = yCenter - samples[i] * scale;
+      if (i === 0) wfCtx.moveTo(x, y);
+      else wfCtx.lineTo(x, y);
+    }
+    wfCtx.stroke();
+    wfCtx.globalAlpha = 1.0;
+
+    // Channel divider line
+    if (ci < nChannels - 1) {
+      const divY = padTop + chHeight * (ci + 1);
+      wfCtx.beginPath();
+      wfCtx.strokeStyle = 'rgba(255,255,255,0.06)';
+      wfCtx.lineWidth = 1;
+      wfCtx.moveTo(0, divY);
+      wfCtx.lineTo(w, divY);
+      wfCtx.stroke();
+    }
+  }
+}
+
+// ===========================================================================
+// Spectrum Panel (2D Canvas)
+// ===========================================================================
+const spectrumCanvas = document.getElementById('spectrumCanvas');
+const spCtx = spectrumCanvas.getContext('2d');
+
+const BAND_RANGES = [
+  { name: 'delta', lo: 1, hi: 4, color: 'rgba(99,102,241,0.15)' },
+  { name: 'theta', lo: 4, hi: 8, color: 'rgba(245,158,11,0.15)' },
+  { name: 'alpha', lo: 8, hi: 13, color: 'rgba(139,92,246,0.15)' },
+  { name: 'beta', lo: 13, hi: 22, color: 'rgba(59,130,246,0.15)' },
+  { name: 'gamma', lo: 30, hi: 50, color: 'rgba(236,72,153,0.15)' },
+];
+
+function drawSpectrum() {
+  if (!brain.spectrum || !brain.spectrum.freqs || !brain.spectrum.power) return;
+  resizePanel(spectrumCanvas);
+
+  const w = spectrumCanvas.width;
+  const h = spectrumCanvas.height;
+  const dpr = window.devicePixelRatio || 1;
+  const padTop = 18 * dpr;
+  const padBottom = 14 * dpr;
+  const padLeft = 6 * dpr;
+  const padRight = 6 * dpr;
+  const drawW = w - padLeft - padRight;
+  const drawH = h - padTop - padBottom;
+
+  spCtx.clearRect(0, 0, w, h);
+
+  const freqs = brain.spectrum.freqs;
+  const power = brain.spectrum.power;
+  if (freqs.length < 2) return;
+
+  const fMin = freqs[0];
+  const fMax = freqs[freqs.length - 1];
+  const fRange = fMax - fMin;
+
+  // Log scale for power
+  const logPower = power.map(p => Math.log10(Math.max(p, 1e-12)));
+  let pMin = Infinity, pMax = -Infinity;
+  for (const lp of logPower) {
+    if (lp < pMin) pMin = lp;
+    if (lp > pMax) pMax = lp;
+  }
+  const pRange = Math.max(pMax - pMin, 1);
+
+  // Draw band shading
+  for (const band of BAND_RANGES) {
+    const x1 = padLeft + ((band.lo - fMin) / fRange) * drawW;
+    const x2 = padLeft + ((band.hi - fMin) / fRange) * drawW;
+    spCtx.fillStyle = band.color;
+    spCtx.fillRect(Math.max(x1, padLeft), padTop, Math.min(x2, w - padRight) - Math.max(x1, padLeft), drawH);
+  }
+
+  // Draw PSD line
+  spCtx.beginPath();
+  spCtx.strokeStyle = 'rgba(200,210,255,0.8)';
+  spCtx.lineWidth = 1.5 * dpr;
+  for (let i = 0; i < freqs.length; i++) {
+    const x = padLeft + ((freqs[i] - fMin) / fRange) * drawW;
+    const y = padTop + drawH - ((logPower[i] - pMin) / pRange) * drawH;
+    if (i === 0) spCtx.moveTo(x, y);
+    else spCtx.lineTo(x, y);
+  }
+  spCtx.stroke();
+
+  // Frequency axis labels
+  spCtx.fillStyle = 'rgba(255,255,255,0.25)';
+  spCtx.font = `${9 * dpr}px monospace`;
+  for (const f of [5, 10, 20, 30, 40, 50]) {
+    if (f >= fMin && f <= fMax) {
+      const x = padLeft + ((f - fMin) / fRange) * drawW;
+      spCtx.fillText(f + 'Hz', x - 8 * dpr, h - 2 * dpr);
+    }
+  }
+}
+
+// ===========================================================================
+// WebGL Setup
+// ===========================================================================
+const canvas = document.getElementById('c');
+const gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl') || canvas.getContext('webgl2');
+if (!gl) {
+  document.body.innerHTML = '<h1 style="color:white;padding:40px">WebGL not supported</h1>';
+  throw new Error('WebGL not supported');
+}
+
+function resize() {
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = window.innerWidth * dpr;
+  canvas.height = window.innerHeight * dpr;
+}
+window.addEventListener('resize', () => { resize(); setupFBOs(); });
+resize();
+
+function compileShader(src, type) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    console.error('Shader compile error:', gl.getShaderInfoLog(s));
+    return null;
+  }
+  return s;
+}
+
+function createProgram(vsSrc, fsSrc) {
+  const vs = compileShader(vsSrc, gl.VERTEX_SHADER);
+  const fs = compileShader(fsSrc, gl.FRAGMENT_SHADER);
+  if (!vs || !fs) return null;
+  const prog = gl.createProgram();
+  gl.attachShader(prog, vs);
+  gl.attachShader(prog, fs);
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+    console.error('Program link error:', gl.getProgramInfoLog(prog));
+    return null;
+  }
+  return prog;
+}
+
+const quadVerts = new Float32Array([-1,-1, 1,-1, -1,1, 1,1]);
+const quadBuf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+gl.bufferData(gl.ARRAY_BUFFER, quadVerts, gl.STATIC_DRAW);
+
+function drawQuad(posLoc) {
+  if (posLoc === -1 || posLoc === null || posLoc === undefined) return;
+  gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+  gl.enableVertexAttribArray(posLoc);
+  gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+}
+
+// ===========================================================================
+// FBO Setup (for bloom)
+// ===========================================================================
+let fboScene = null, fboBloomH = null, fboBloomV = null;
+let bloomSupported = true;
+
+function createFBO(w, h) {
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+  const fb = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+
+  const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+
+  if (status !== gl.FRAMEBUFFER_COMPLETE) return null;
+  return { fb, tex, w, h };
+}
+
+function setupFBOs() {
+  const w = canvas.width, h = canvas.height;
+  const hw = Math.floor(w / 2), hh = Math.floor(h / 2);
+  fboScene = createFBO(w, h);
+  fboBloomH = createFBO(hw, hh);
+  fboBloomV = createFBO(hw, hh);
+  if (!fboScene || !fboBloomH || !fboBloomV) {
+    bloomSupported = false;
+    console.warn('FBO creation failed, bloom disabled');
+  }
+}
+setupFBOs();
+
+// ===========================================================================
+// Shaders
+// ===========================================================================
+const VS = `
+attribute vec2 pos;
+varying vec2 vUV;
+void main() {
+  vUV = pos * 0.5 + 0.5;
+  gl_Position = vec4(pos, 0.0, 1.0);
+}`;
+
+const FS_BLUR = `
+precision highp float;
+varying vec2 vUV;
+uniform sampler2D uTex;
+uniform vec2 uDir;
+
+void main() {
+  vec4 sum = vec4(0.0);
+  sum += texture2D(uTex, vUV - 4.0 * uDir) * 0.0162;
+  sum += texture2D(uTex, vUV - 3.0 * uDir) * 0.0540;
+  sum += texture2D(uTex, vUV - 2.0 * uDir) * 0.1216;
+  sum += texture2D(uTex, vUV - 1.0 * uDir) * 0.1945;
+  sum += texture2D(uTex, vUV)               * 0.2270;
+  sum += texture2D(uTex, vUV + 1.0 * uDir) * 0.1945;
+  sum += texture2D(uTex, vUV + 2.0 * uDir) * 0.1216;
+  sum += texture2D(uTex, vUV + 3.0 * uDir) * 0.0540;
+  sum += texture2D(uTex, vUV + 4.0 * uDir) * 0.0162;
+  gl_FragColor = sum;
+}`;
+
+const FS_COMPOSITE = `
+precision highp float;
+varying vec2 vUV;
+uniform sampler2D uScene;
+uniform sampler2D uBloom;
+uniform float uBloomIntensity;
+
+void main() {
+  vec3 scene = texture2D(uScene, vUV).rgb;
+  vec3 bloom = texture2D(uBloom, vUV).rgb;
+  vec3 col = scene + bloom * uBloomIntensity;
+  gl_FragColor = vec4(col, 1.0);
+}`;
+
+const FS_COSMICFIELD = `
+precision highp float;
+varying vec2 vUV;
+
+uniform float uTime;
+uniform vec2 uRes;
+uniform float uFocus, uCalm;
+uniform float uDelta, uTheta, uAlpha, uBeta, uGamma;
+
+vec3 mod289(vec3 x) { return x - floor(x * (1.0/289.0)) * 289.0; }
+vec2 mod289(vec2 x) { return x - floor(x * (1.0/289.0)) * 289.0; }
+vec3 permute(vec3 x) { return mod289(((x*34.0)+1.0)*x); }
+
+float snoise(vec2 v) {
+  const vec4 C = vec4(0.211324865405187, 0.366025403784439,
+                      -0.577350269189626, 0.024390243902439);
+  vec2 i = floor(v + dot(v, C.yy));
+  vec2 x0 = v - i + dot(i, C.xx);
+  vec2 i1 = (x0.x > x0.y) ? vec2(1.0, 0.0) : vec2(0.0, 1.0);
+  vec4 x12 = x0.xyxy + C.xxzz;
+  x12.xy -= i1;
+  i = mod289(i);
+  vec3 p = permute(permute(i.y + vec3(0.0, i1.y, 1.0)) + i.x + vec3(0.0, i1.x, 1.0));
+  vec3 m = max(0.5 - vec3(dot(x0,x0), dot(x12.xy,x12.xy), dot(x12.zw,x12.zw)), 0.0);
+  m = m*m; m = m*m;
+  vec3 x = 2.0 * fract(p * C.www) - 1.0;
+  vec3 h = abs(x) - 0.5;
+  vec3 ox = floor(x + 0.5);
+  vec3 a0 = x - ox;
+  m *= 1.79284291400159 - 0.85373472095314 * (a0*a0 + h*h);
+  vec3 g;
+  g.x = a0.x * x0.x + h.x * x0.y;
+  g.yz = a0.yz * x12.xz + h.yz * x12.yw;
+  return 130.0 * dot(m, g);
+}
+
+void main() {
+  vec2 uv = (gl_FragCoord.xy - uRes * 0.5) / min(uRes.x, uRes.y);
+  float t = uTime * 0.3;
+  float r = length(uv);
+
+  float breatheRate = 0.6 + uCalm * 0.4;
+  float breathe = 0.5 + 0.5 * sin(t * breatheRate);
+
+  float orbRadius = 0.08 + uCalm * 0.25 + breathe * uCalm * 0.08;
+  float orbSoftness = 2.0 + (1.0 - uCalm) * 4.0 - uAlpha * 0.8;
+  float orb = exp(-pow(r / orbRadius, max(orbSoftness, 1.2)));
+
+  float focusCore = exp(-r * (5.0 + uFocus * 15.0));
+  float focusBright = 0.3 + uFocus * 0.7;
+
+  vec3 restColor = vec3(0.02, 0.02, 0.06);
+  vec3 calmColor = vec3(0.04, 0.25, 0.32);
+  vec3 focusColor = vec3(0.5, 0.7, 1.0);
+  vec3 peakColor = vec3(0.85, 0.92, 1.0);
+
+  vec3 orbColor = mix(restColor, calmColor, uCalm);
+  orbColor = mix(orbColor, focusColor, uFocus * 0.6);
+  vec3 coreColor = mix(focusColor, peakColor, uFocus);
+
+  float noise = snoise(uv * 3.0 + t * 0.2) * 0.5 + 0.5;
+  float noiseDetail = snoise(uv * 8.0 - t * 0.15) * 0.5 + 0.5;
+  float organicMask = mix(noise, noiseDetail, 0.3);
+
+  float deltaPulse = 0.5 + 0.5 * sin(t * 0.15);
+  float deltaGlow = exp(-r * 1.8) * uDelta * 0.12 * deltaPulse;
+  vec3 deltaColor = vec3(0.08, 0.04, 0.2);
+
+  float thetaSwirl = snoise(uv * 2.0 + vec2(t * 0.08, t * 0.06)) * 0.5 + 0.5;
+  float thetaEffect = thetaSwirl * uTheta * 0.08 * exp(-r * 2.5);
+  vec3 thetaColor = vec3(0.3, 0.2, 0.05);
+
+  float alphaRingR = orbRadius * 2.5;
+  float alphaRing = exp(-pow((r - alphaRingR) * 12.0, 2.0));
+  float alphaEffect = alphaRing * uAlpha * 0.15;
+  vec3 alphaColor = vec3(0.2, 0.1, 0.35);
+
+  float betaNoise = snoise(uv * 20.0 + t * 0.5) * 0.5 + 0.5;
+  float betaEffect = betaNoise * uBeta * 0.04 * exp(-r * 3.0);
+  vec3 betaColor = vec3(0.15, 0.3, 0.6);
+
+  float gammaSparkle = pow(snoise(uv * 40.0 + t * 2.0) * 0.5 + 0.5, 4.0);
+  float gammaEffect = gammaSparkle * uGamma * 0.2 * exp(-r * 5.0);
+  vec3 gammaColor = vec3(0.4, 0.1, 0.35);
+
+  vec3 col = vec3(0.0);
+  col += deltaGlow * deltaColor;
+  col += thetaEffect * thetaColor;
+  col += alphaEffect * alphaColor;
+  col += orb * orbColor * (0.4 + organicMask * 0.2);
+  col += focusCore * coreColor * focusBright;
+  col += betaEffect * betaColor;
+  col += gammaEffect * gammaColor;
+
+  float ringRadius = orbRadius * 1.8 + uFocus * 0.1;
+  float ring = exp(-pow((r - ringRadius) * 15.0, 2.0));
+  vec3 ringColor = mix(calmColor * 0.3, focusColor * 0.4, uFocus);
+  col += ring * ringColor * (0.2 + uCalm * 0.3);
+
+  float ambientGlow = exp(-r * 2.5) * 0.03;
+  col += ambientGlow * restColor * 3.0;
+
+  float vig = 1.0 - smoothstep(0.5, 1.2, r);
+  col *= vig;
+
+  col = col / (col + 0.6);
+  col = pow(col, vec3(0.95));
+
+  gl_FragColor = vec4(col, 1.0);
+}`;
+
+// ===========================================================================
+// Build Programs
+// ===========================================================================
+const uniformNames = ['uTime', 'uRes', 'uDelta', 'uTheta', 'uAlpha', 'uBeta', 'uGamma',
+                'uFocus', 'uCalm'];
+
+const cosmicProg = createProgram(VS, FS_COSMICFIELD);
+const cosmicLocs = {};
+if (cosmicProg) {
+  for (const n of uniformNames) {
+    cosmicLocs[n] = gl.getUniformLocation(cosmicProg, n);
+  }
+  cosmicLocs.pos = gl.getAttribLocation(cosmicProg, 'pos');
+}
+
+const blurProg = createProgram(VS, FS_BLUR);
+const blurLocs = blurProg ? {
+  pos: gl.getAttribLocation(blurProg, 'pos'),
+  uTex: gl.getUniformLocation(blurProg, 'uTex'),
+  uDir: gl.getUniformLocation(blurProg, 'uDir'),
+} : null;
+
+const compProg = createProgram(VS, FS_COMPOSITE);
+const compLocs = compProg ? {
+  pos: gl.getAttribLocation(compProg, 'pos'),
+  uScene: gl.getUniformLocation(compProg, 'uScene'),
+  uBloom: gl.getUniformLocation(compProg, 'uBloom'),
+  uBloomIntensity: gl.getUniformLocation(compProg, 'uBloomIntensity'),
+} : null;
+
+if (!cosmicProg) {
+  console.error('Cosmic shader program failed to build.');
+}
+if (!blurProg || !compProg) {
+  bloomSupported = false;
+  console.warn('Bloom shaders unavailable, running without bloom.');
+}
+
+// ===========================================================================
+// State
+// ===========================================================================
+let hudVisible = true;
+let waveformVisible = true;
+let spectrumVisible = true;
+let startTime = performance.now() / 1000;
+
+setTimeout(() => {
+  const hint = document.getElementById('controls-hint');
+  if (hint) hint.style.opacity = '0';
+  setTimeout(() => { if (hint) hint.remove(); }, 2000);
+}, CONFIG.controlsHintTimeout);
+
+// ===========================================================================
+// Keyboard Controls
+// ===========================================================================
+document.addEventListener('keydown', (e) => {
+  switch (e.code) {
+    case 'KeyF':
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      } else {
+        document.exitFullscreen();
+      }
+      break;
+    case 'KeyH':
+      hudVisible = !hudVisible;
+      document.getElementById('hud').classList.toggle('hidden', !hudVisible);
+      break;
+    case 'KeyW':
+      waveformVisible = !waveformVisible;
+      document.getElementById('waveform-panel').classList.toggle('hidden', !waveformVisible);
+      break;
+    case 'KeyS':
+      spectrumVisible = !spectrumVisible;
+      document.getElementById('spectrum-panel').classList.toggle('hidden', !spectrumVisible);
+      break;
+  }
+});
+
+// ===========================================================================
+// Render Helpers
+// ===========================================================================
+function setSceneUniforms(time) {
+  gl.useProgram(cosmicProg);
+  gl.uniform1f(cosmicLocs.uTime, time);
+  gl.uniform2f(cosmicLocs.uRes, canvas.width, canvas.height);
+  gl.uniform1f(cosmicLocs.uDelta, brain.delta);
+  gl.uniform1f(cosmicLocs.uTheta, brain.theta);
+  gl.uniform1f(cosmicLocs.uAlpha, brain.alpha);
+  gl.uniform1f(cosmicLocs.uBeta, brain.beta);
+  gl.uniform1f(cosmicLocs.uGamma, brain.gamma);
+  gl.uniform1f(cosmicLocs.uFocus, brain.focus);
+  gl.uniform1f(cosmicLocs.uCalm, brain.calm);
+}
+
+function renderSceneToFBO(fbo, time) {
+  if (!cosmicProg) return;
+
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo ? fbo.fb : null);
+  if (fbo) gl.viewport(0, 0, fbo.w, fbo.h);
+  else gl.viewport(0, 0, canvas.width, canvas.height);
+
+  setSceneUniforms(time);
+  drawQuad(cosmicLocs.pos);
+}
+
+function applyBloom(sceneFBO) {
+  if (!bloomSupported || !fboBloomH || !fboBloomV || !blurProg || !blurLocs) return;
+
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fboBloomH.fb);
+  gl.viewport(0, 0, fboBloomH.w, fboBloomH.h);
+  gl.useProgram(blurProg);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, sceneFBO.tex);
+  gl.uniform1i(blurLocs.uTex, 0);
+  gl.uniform2f(blurLocs.uDir, 1.0 / fboBloomH.w, 0.0);
+  drawQuad(blurLocs.pos);
+
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fboBloomV.fb);
+  gl.viewport(0, 0, fboBloomV.w, fboBloomV.h);
+  gl.bindTexture(gl.TEXTURE_2D, fboBloomH.tex);
+  gl.uniform2f(blurLocs.uDir, 0.0, 1.0 / fboBloomV.h);
+  drawQuad(blurLocs.pos);
+}
+
+function compositeToScreen(sceneFBO, bloomFBO, bloomIntensity) {
+  if (!compProg || !compLocs) {
+    renderSceneToFBO(null, performance.now() / 1000 - startTime);
+    return;
+  }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  gl.useProgram(compProg);
+
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, sceneFBO.tex);
+  gl.uniform1i(compLocs.uScene, 0);
+
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, bloomFBO.tex);
+  gl.uniform1i(compLocs.uBloom, 1);
+
+  gl.uniform1f(compLocs.uBloomIntensity, bloomIntensity);
+  drawQuad(compLocs.pos);
+}
+
+// ===========================================================================
+// Render Loop
+// ===========================================================================
+let frameCount = 0;
+
+function render() {
+  requestAnimationFrame(render);
+
+  smoothBrain();
+
+  const now = performance.now() / 1000;
+  const time = now - startTime;
+
+  if (frameCount % CONFIG.hudUpdateInterval === 0) {
+    updateHUD();
+    if (waveformVisible) drawWaveforms();
+    if (spectrumVisible) drawSpectrum();
+  }
+  frameCount++;
+
+  const bloomIntensity = CONFIG.bloomBase + brain.focus * CONFIG.bloomFocusScale + brain.calm * CONFIG.bloomCalmScale;
+
+  if (bloomSupported && fboScene && blurProg && compProg) {
+    renderSceneToFBO(fboScene, time);
+    applyBloom(fboScene);
+    compositeToScreen(fboScene, fboBloomV, bloomIntensity);
+  } else {
+    renderSceneToFBO(null, time);
+  }
+}
+
+render();
+</script>
+</body>
+</html>
