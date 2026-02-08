@@ -354,6 +354,375 @@ canvas#c { display: block; width: 100%; height: 100%; }
   height: 100%;
   display: block;
 }
+
+/* --- Training Overlays --- */
+.training-overlay {
+  position: fixed;
+  top: 0; left: 0; right: 0; bottom: 0;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0,0,0,0.6);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  opacity: 0;
+  transition: opacity 0.4s ease;
+  pointer-events: none;
+}
+.training-overlay.visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.training-overlay-title {
+  font-family: 'SF Mono', 'Fira Code', monospace;
+  font-size: 13px;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  color: rgba(255,255,255,0.6);
+  margin-bottom: 40px;
+}
+
+/* Protocol Cards */
+.protocol-cards {
+  display: flex;
+  gap: 20px;
+  margin-bottom: 30px;
+}
+
+.protocol-card {
+  width: 200px;
+  padding: 28px 20px;
+  background: rgba(10,10,30,0.7);
+  border: 1px solid rgba(255,255,255,0.1);
+  border-radius: 12px;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  text-align: center;
+  position: relative;
+  overflow: hidden;
+}
+.protocol-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 12px;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+  background: radial-gradient(ellipse at center, var(--protocol-color-alpha, rgba(99,102,241,0.15)) 0%, transparent 70%);
+}
+.protocol-card:hover {
+  transform: translateY(-4px);
+  border-color: var(--protocol-color, #6366f1);
+  box-shadow: 0 8px 32px var(--protocol-color-alpha, rgba(99,102,241,0.2));
+}
+.protocol-card:hover::before {
+  opacity: 1;
+}
+
+.protocol-card-name {
+  font-family: 'SF Mono', monospace;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: var(--protocol-color, #6366f1);
+  margin-bottom: 14px;
+  position: relative;
+}
+
+.protocol-card-desc {
+  font-family: 'SF Mono', monospace;
+  font-size: 11px;
+  color: rgba(255,255,255,0.5);
+  line-height: 1.5;
+  margin-bottom: 16px;
+  position: relative;
+}
+
+.protocol-card-duration {
+  font-family: 'SF Mono', monospace;
+  font-size: 10px;
+  letter-spacing: 1px;
+  color: rgba(255,255,255,0.35);
+  margin-bottom: 10px;
+  position: relative;
+}
+
+.protocol-card-evidence {
+  font-family: 'SF Mono', monospace;
+  font-size: 10px;
+  letter-spacing: 2px;
+  color: var(--protocol-color, #6366f1);
+  opacity: 0.6;
+  position: relative;
+}
+
+.training-overlay-hint {
+  font-family: 'SF Mono', monospace;
+  font-size: 10px;
+  letter-spacing: 1px;
+  color: rgba(255,255,255,0.25);
+  margin-top: 10px;
+}
+
+/* Baseline Overlay */
+.baseline-content {
+  text-align: center;
+}
+.baseline-text {
+  font-family: 'SF Mono', monospace;
+  font-size: 13px;
+  letter-spacing: 1px;
+  color: rgba(255,255,255,0.7);
+  margin-bottom: 8px;
+}
+.baseline-subtext {
+  font-family: 'SF Mono', monospace;
+  font-size: 11px;
+  color: rgba(255,255,255,0.35);
+  margin-bottom: 24px;
+}
+.baseline-bar-bg {
+  width: 240px;
+  height: 3px;
+  background: rgba(255,255,255,0.1);
+  border-radius: 2px;
+  overflow: hidden;
+  margin: 0 auto;
+}
+.baseline-bar-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 2px;
+  transition: width 0.3s linear;
+}
+.baseline-timer {
+  font-family: 'SF Mono', monospace;
+  font-size: 10px;
+  color: rgba(255,255,255,0.3);
+  margin-top: 12px;
+}
+
+/* Training HUD */
+#training-hud {
+  position: fixed;
+  top: 0; left: 0; right: 0; bottom: 0;
+  pointer-events: none;
+  z-index: 10;
+  display: none;
+}
+#training-hud.active {
+  display: block;
+}
+
+.train-top-left {
+  position: absolute;
+  top: 20px;
+  left: 28px;
+  font-family: 'SF Mono', monospace;
+}
+.train-protocol-name {
+  font-size: 11px;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: rgba(255,255,255,0.7);
+}
+.train-protocol-name span {
+  color: rgba(255,255,255,0.35);
+  margin-left: 12px;
+  font-weight: 400;
+}
+.train-zone-pct {
+  font-size: 10px;
+  color: rgba(255,255,255,0.4);
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.zone-bar-bg {
+  width: 80px;
+  height: 3px;
+  background: rgba(255,255,255,0.08);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.zone-bar-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 2px;
+  transition: width 0.5s ease;
+}
+
+.train-top-right {
+  position: absolute;
+  top: 20px;
+  right: 28px;
+  font-family: 'SF Mono', monospace;
+  text-align: right;
+}
+.train-metric-value {
+  font-size: 20px;
+  font-weight: 300;
+  color: rgba(255,255,255,0.8);
+  letter-spacing: -0.5px;
+}
+.train-sparkline-wrap {
+  margin-top: 6px;
+}
+
+/* Zone Indicator */
+.zone-indicator {
+  position: absolute;
+  bottom: 60px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+}
+.zone-ring-svg {
+  width: 48px;
+  height: 48px;
+}
+.zone-ring-bg {
+  fill: none;
+  stroke: rgba(255,255,255,0.06);
+  stroke-width: 2;
+}
+.zone-ring-fill {
+  fill: none;
+  stroke: rgba(74,222,128,0.6);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-dasharray: 113;
+  stroke-dashoffset: 113;
+  transition: stroke-dashoffset 0.3s ease, stroke 0.3s ease;
+}
+.zone-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: rgba(255,255,255,0.15);
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  transition: all 0.4s ease;
+}
+.zone-dot.active {
+  background: #4ade80;
+  box-shadow: 0 0 12px rgba(74,222,128,0.6), 0 0 24px rgba(74,222,128,0.3);
+}
+
+@keyframes zone-pulse {
+  0%, 100% { box-shadow: 0 0 12px rgba(74,222,128,0.6), 0 0 24px rgba(74,222,128,0.3); }
+  50% { box-shadow: 0 0 18px rgba(74,222,128,0.8), 0 0 36px rgba(74,222,128,0.4); }
+}
+.zone-dot.active { animation: zone-pulse 2s ease-in-out infinite; }
+
+/* Session Progress Bar */
+.train-progress {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: rgba(255,255,255,0.05);
+}
+.train-progress-fill {
+  height: 100%;
+  width: 0%;
+  transition: width 1s linear;
+}
+
+/* Audio indicator */
+.train-audio-indicator {
+  position: absolute;
+  bottom: 20px;
+  right: 28px;
+  font-family: 'SF Mono', monospace;
+  font-size: 9px;
+  letter-spacing: 1px;
+  color: rgba(255,255,255,0.2);
+}
+
+/* Summary Overlay */
+.summary-content {
+  text-align: center;
+  max-width: 420px;
+}
+.summary-title {
+  font-family: 'SF Mono', monospace;
+  font-size: 13px;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  color: rgba(255,255,255,0.6);
+  margin-bottom: 6px;
+}
+.summary-protocol {
+  font-family: 'SF Mono', monospace;
+  font-size: 11px;
+  color: rgba(255,255,255,0.35);
+  margin-bottom: 32px;
+}
+.summary-stats {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px 24px;
+  text-align: left;
+  margin-bottom: 28px;
+  font-family: 'SF Mono', monospace;
+}
+.summary-stat-label {
+  font-size: 11px;
+  color: rgba(255,255,255,0.4);
+}
+.summary-stat-value {
+  font-size: 11px;
+  color: rgba(255,255,255,0.8);
+  text-align: right;
+}
+.summary-graph-wrap {
+  margin-bottom: 28px;
+  border: 1px solid rgba(255,255,255,0.06);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.summary-buttons {
+  display: flex;
+  gap: 16px;
+  justify-content: center;
+}
+.summary-btn {
+  font-family: 'SF Mono', monospace;
+  font-size: 11px;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  padding: 10px 28px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.25s ease;
+  border: 1px solid rgba(255,255,255,0.15);
+  background: rgba(255,255,255,0.06);
+  color: rgba(255,255,255,0.7);
+}
+.summary-btn:hover {
+  background: rgba(255,255,255,0.12);
+  border-color: rgba(255,255,255,0.3);
+  color: rgba(255,255,255,0.95);
+}
+.summary-btn.primary {
+  border-color: var(--protocol-color, #6366f1);
+  color: var(--protocol-color, #6366f1);
+}
+.summary-btn.primary:hover {
+  background: var(--protocol-color-alpha, rgba(99,102,241,0.15));
+}
 </style>
 </head>
 <body>
@@ -435,7 +804,7 @@ canvas#c { display: block; width: 100%; height: 100%; }
 
 <div id="demo-badge">DEMO</div>
 <button id="reconnect-btn" onclick="manualReconnect()">Reconnect</button>
-<div id="controls-hint">F: fullscreen &middot; H: toggle HUD &middot; W: waveforms &middot; S: spectrum</div>
+<div id="controls-hint">F: fullscreen &middot; H: toggle HUD &middot; W: waveforms &middot; S: spectrum &middot; T: training</div>
 
 <!-- Waveform Panel -->
 <div class="data-panel" id="waveform-panel">
@@ -447,6 +816,69 @@ canvas#c { display: block; width: 100%; height: 100%; }
 <div class="data-panel" id="spectrum-panel">
   <div class="panel-title">Spectrum</div>
   <canvas class="panel-canvas" id="spectrumCanvas"></canvas>
+</div>
+
+<!-- Training: Protocol Selection Overlay -->
+<div class="training-overlay" id="training-overlay">
+  <div class="training-overlay-title">Neurofeedback Training</div>
+  <div class="protocol-cards" id="protocol-cards"></div>
+  <div class="training-overlay-hint">ESC to cancel &middot; T to toggle</div>
+</div>
+
+<!-- Training: Baseline Collection Overlay -->
+<div class="training-overlay" id="baseline-overlay">
+  <div class="baseline-content">
+    <div class="baseline-text">Collecting baseline...</div>
+    <div class="baseline-subtext">Relax and breathe naturally</div>
+    <div class="baseline-bar-bg">
+      <div class="baseline-bar-fill" id="baseline-bar-fill"></div>
+    </div>
+    <div class="baseline-timer" id="baseline-timer">60s</div>
+  </div>
+</div>
+
+<!-- Training: In-Session HUD -->
+<div id="training-hud">
+  <div class="train-top-left">
+    <div class="train-protocol-name" id="train-protocol-name">SMR ENHANCE<span id="train-timer">20:00</span></div>
+    <div class="train-zone-pct">
+      <div class="zone-bar-bg"><div class="zone-bar-fill" id="zone-bar-fill"></div></div>
+      <span id="train-zone-text">0% in zone</span>
+    </div>
+  </div>
+  <div class="train-top-right">
+    <div class="train-metric-value" id="train-metric-value">0.000</div>
+    <div class="train-sparkline-wrap">
+      <canvas id="train-sparkline" width="120" height="20"></canvas>
+    </div>
+  </div>
+  <div class="zone-indicator">
+    <svg class="zone-ring-svg" viewBox="0 0 48 48">
+      <circle class="zone-ring-bg" cx="24" cy="24" r="18"/>
+      <circle class="zone-ring-fill" id="zone-ring-fill" cx="24" cy="24" r="18" transform="rotate(-90 24 24)"/>
+    </svg>
+    <div class="zone-dot" id="zone-dot"></div>
+  </div>
+  <div class="train-progress">
+    <div class="train-progress-fill" id="train-progress-fill"></div>
+  </div>
+  <div class="train-audio-indicator" id="train-audio-indicator"></div>
+</div>
+
+<!-- Training: Session Summary Overlay -->
+<div class="training-overlay" id="summary-overlay">
+  <div class="summary-content" id="summary-content">
+    <div class="summary-title">Session Complete</div>
+    <div class="summary-protocol" id="summary-protocol"></div>
+    <div class="summary-stats" id="summary-stats"></div>
+    <div class="summary-graph-wrap">
+      <canvas id="summary-graph" width="380" height="80"></canvas>
+    </div>
+    <div class="summary-buttons">
+      <button class="summary-btn primary" id="summary-new-btn">New Session</button>
+      <button class="summary-btn" id="summary-close-btn">Close</button>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -517,6 +949,657 @@ function smoothBrain() {
   for (let i = 0; i < 4; i++) {
     brain.raw[i] = lerp(brain.raw[i], target.raw[i], aRaw);
   }
+}
+
+// ===========================================================================
+// Neurofeedback Protocols & Training Engine
+// ===========================================================================
+const PROTOCOLS = {
+  smr: {
+    id: 'smr',
+    name: 'SMR Enhance',
+    shortName: 'SMR ENHANCE',
+    description: 'Calm attention & better sleep',
+    duration: 20 * 60,
+    direction: 'increase',
+    color: '#6366f1',
+    colorAlpha: 'rgba(99,102,241,0.2)',
+    evidence: 4,
+    computeMetric(brain, spectrum) {
+      if (!spectrum || !spectrum.freqs || !spectrum.power) return brain.beta * 0.7;
+      const freqs = spectrum.freqs;
+      const power = spectrum.power;
+      let smrPower = 0, totalPower = 0;
+      for (let i = 0; i < freqs.length - 1; i++) {
+        const f = freqs[i];
+        const df = freqs[i + 1] - freqs[i];
+        const avgP = (power[i] + power[i + 1]) * 0.5;
+        if (f >= 1 && f <= 50) totalPower += avgP * df;
+        if (f >= 12 && f <= 15) smrPower += avgP * df;
+      }
+      return totalPower > 0 ? smrPower / totalPower : 0;
+    }
+  },
+  alpha: {
+    id: 'alpha',
+    name: 'Alpha Boost',
+    shortName: 'ALPHA BOOST',
+    description: 'Deep relax & flow',
+    duration: 15 * 60,
+    direction: 'increase',
+    color: '#8b5cf6',
+    colorAlpha: 'rgba(139,92,246,0.2)',
+    evidence: 3,
+    computeMetric(brain, spectrum) {
+      return brain.alpha;
+    }
+  },
+  tbr: {
+    id: 'tbr',
+    name: 'Focus Ratio',
+    shortName: 'FOCUS RATIO',
+    description: 'Sustained attention',
+    duration: 20 * 60,
+    direction: 'decrease',
+    color: '#3b82f6',
+    colorAlpha: 'rgba(59,130,246,0.2)',
+    evidence: 4,
+    computeMetric(brain, spectrum) {
+      return brain.theta / Math.max(brain.beta, 0.001);
+    }
+  }
+};
+
+const training = {
+  state: 'idle', // idle | selecting | baseline | training | complete
+  protocol: null,
+  threshold: 0,
+  thresholdHigh: 0,
+  thresholdLow: 0,
+  inZone: false,
+  inZoneSmooth: 0,
+  streakStart: 0,
+  streakDuration: 0,
+  longestStreak: 0,
+  totalStreaks: 0,
+  timeInZone: 0,
+  sessionStart: 0,
+  baselineStart: 0,
+  baselineValues: [],
+  metricHistory: [],
+  fullHistory: [],
+  lastMetric: 0,
+  lastAdaptTime: 0,
+  audioVolume: parseFloat(localStorage.getItem('nf-volume') || '0.08'),
+  audioMuted: localStorage.getItem('nf-muted') === 'true',
+  expansionFlash: 0,
+};
+
+function computeThreshold(values, protocol) {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const pct = protocol.direction === 'increase' ? 0.6 : 0.4;
+  const idx = Math.floor(sorted.length * pct);
+  const threshold = sorted[Math.min(idx, sorted.length - 1)];
+  const mean = values.reduce((a, b) => a + b, 0) / values.length;
+  const variance = values.reduce((a, b) => a + (b - mean) ** 2, 0) / values.length;
+  const std = Math.sqrt(variance);
+  const hysteresis = std * 0.15;
+  return { threshold, high: threshold + hysteresis, low: threshold - hysteresis };
+}
+
+function updateZoneStatus(metricValue) {
+  const p = training.protocol;
+  if (!p) return;
+
+  let nowInZone;
+  if (p.direction === 'increase') {
+    if (training.inZone) {
+      nowInZone = metricValue >= training.thresholdLow;
+    } else {
+      nowInZone = metricValue >= training.thresholdHigh;
+    }
+  } else {
+    if (training.inZone) {
+      nowInZone = metricValue <= training.thresholdHigh;
+    } else {
+      nowInZone = metricValue <= training.thresholdLow;
+    }
+  }
+
+  const now = performance.now() / 1000;
+
+  if (nowInZone && !training.inZone) {
+    training.inZone = true;
+    training.streakStart = now;
+    training.totalStreaks++;
+  } else if (!nowInZone && training.inZone) {
+    training.inZone = false;
+    const streak = now - training.streakStart;
+    if (streak > training.longestStreak) training.longestStreak = streak;
+    training.streakStart = 0;
+    training.streakDuration = 0;
+  }
+
+  if (training.inZone) {
+    training.streakDuration = now - training.streakStart;
+    if (training.streakDuration > training.longestStreak) {
+      training.longestStreak = training.streakDuration;
+    }
+  }
+}
+
+function adaptThreshold() {
+  if (training.metricHistory.length < 30) return;
+  const recent = training.metricHistory.slice(-60);
+  const newT = computeThreshold(recent, training.protocol);
+  training.threshold = training.threshold * 0.7 + newT.threshold * 0.3;
+  const hysteresis = (newT.high - newT.threshold);
+  training.thresholdHigh = training.threshold + hysteresis;
+  training.thresholdLow = training.threshold - hysteresis;
+}
+
+function startBaseline(protocol) {
+  training.state = 'baseline';
+  training.protocol = protocol;
+  training.baselineStart = performance.now() / 1000;
+  training.baselineValues = [];
+
+  hideAllTrainingOverlays();
+  const fill = document.getElementById('baseline-bar-fill');
+  fill.style.background = protocol.color;
+  fill.style.width = '0%';
+  document.getElementById('baseline-overlay').classList.add('visible');
+
+  hideNormalHUD();
+}
+
+function startTraining() {
+  const t = computeThreshold(training.baselineValues, training.protocol);
+  training.threshold = t.threshold;
+  training.thresholdHigh = t.high;
+  training.thresholdLow = t.low;
+  training.state = 'training';
+  training.inZone = false;
+  training.inZoneSmooth = 0;
+  training.streakStart = 0;
+  training.streakDuration = 0;
+  training.longestStreak = 0;
+  training.totalStreaks = 0;
+  training.timeInZone = 0;
+  training.sessionStart = performance.now() / 1000;
+  training.metricHistory = [];
+  training.fullHistory = [];
+  training.lastMetric = 0;
+  training.lastAdaptTime = training.sessionStart;
+  training.expansionFlash = 0;
+
+  hideAllTrainingOverlays();
+
+  const hud = document.getElementById('training-hud');
+  hud.classList.add('active');
+  const p = training.protocol;
+  document.getElementById('train-protocol-name').innerHTML =
+    p.shortName + '<span id="train-timer">' + formatTime(p.duration) + '</span>';
+  document.getElementById('train-progress-fill').style.background = p.color;
+  document.getElementById('train-progress-fill').style.width = '0%';
+  document.getElementById('zone-bar-fill').style.background = p.color;
+
+  initAudio();
+  updateAudioIndicator();
+}
+
+function hideAllTrainingOverlays() {
+  document.getElementById('training-overlay').classList.remove('visible');
+  document.getElementById('baseline-overlay').classList.remove('visible');
+  document.getElementById('training-hud').classList.remove('active');
+  document.getElementById('summary-overlay').classList.remove('visible');
+}
+
+function endTraining() {
+  training.state = 'complete';
+  destroyAudio();
+  hideAllTrainingOverlays();
+  showSessionSummary();
+}
+
+function cancelTraining() {
+  training.state = 'idle';
+  training.protocol = null;
+  training.inZone = false;
+  training.inZoneSmooth = 0;
+  destroyAudio();
+  hideAllTrainingOverlays();
+  showNormalHUD();
+}
+
+function hideNormalHUD() {
+  document.getElementById('hud').classList.add('hidden');
+  document.getElementById('waveform-panel').classList.add('hidden');
+  document.getElementById('spectrum-panel').classList.add('hidden');
+}
+
+function showNormalHUD() {
+  if (hudVisible) document.getElementById('hud').classList.remove('hidden');
+  if (waveformVisible) document.getElementById('waveform-panel').classList.remove('hidden');
+  if (spectrumVisible) document.getElementById('spectrum-panel').classList.remove('hidden');
+}
+
+function updateTraining(dt) {
+  const now = performance.now() / 1000;
+
+  if (training.state === 'baseline') {
+    const elapsed = now - training.baselineStart;
+    const progress = Math.min(elapsed / 60, 1);
+    const metricValue = training.protocol.computeMetric(brain, brain.spectrum);
+    training.baselineValues.push(metricValue);
+
+    document.getElementById('baseline-bar-fill').style.width = (progress * 100) + '%';
+    document.getElementById('baseline-timer').textContent = Math.ceil(60 - elapsed) + 's';
+
+    if (elapsed >= 60) {
+      startTraining();
+    }
+    return;
+  }
+
+  if (training.state !== 'training') return;
+
+  const metricValue = training.protocol.computeMetric(brain, brain.spectrum);
+  training.lastMetric = metricValue;
+  training.metricHistory.push(metricValue);
+  training.fullHistory.push({ value: metricValue, time: now, inZone: training.inZone });
+
+  // Keep sparkline to last 120 samples (~2 min at 1/s but we run per frame, so limit)
+  if (training.metricHistory.length > 240) {
+    training.metricHistory = training.metricHistory.slice(-120);
+  }
+
+  updateZoneStatus(metricValue);
+
+  // Smooth zone value for shader (EMA)
+  const targetZone = training.inZone ? 1.0 : 0.0;
+  const tau = training.inZone ? 0.8 : 0.4;
+  const alpha = 1.0 - Math.exp(-dt / tau);
+  training.inZoneSmooth = lerp(training.inZoneSmooth, targetZone, alpha);
+
+  // Track time in zone
+  if (training.inZone) {
+    training.timeInZone += dt;
+  }
+
+  // Expansion flash on 10s streak
+  if (training.inZone && training.streakDuration >= 10 && training.expansionFlash === 0) {
+    training.expansionFlash = 1.0;
+  }
+  if (training.expansionFlash > 0) {
+    training.expansionFlash = Math.max(0, training.expansionFlash - dt * 2.0);
+  }
+
+  // Adaptive threshold every 60s
+  if (now - training.lastAdaptTime >= 60) {
+    adaptThreshold();
+    training.lastAdaptTime = now;
+  }
+
+  // Update audio
+  updateAudio(training.inZone, training.streakDuration);
+
+  // Update HUD elements
+  const elapsed = now - training.sessionStart;
+  const remaining = Math.max(0, training.protocol.duration - elapsed);
+  const timerEl = document.getElementById('train-timer');
+  if (timerEl) timerEl.textContent = formatTime(remaining);
+
+  const sessionProgress = Math.min(elapsed / training.protocol.duration, 1);
+  document.getElementById('train-progress-fill').style.width = (sessionProgress * 100) + '%';
+
+  const zonePct = elapsed > 0 ? (training.timeInZone / elapsed * 100) : 0;
+  document.getElementById('train-zone-text').textContent = Math.round(zonePct) + '% in zone';
+  document.getElementById('zone-bar-fill').style.width = Math.round(zonePct) + '%';
+
+  document.getElementById('train-metric-value').textContent = metricValue.toFixed(3);
+
+  // Zone dot
+  const zoneDot = document.getElementById('zone-dot');
+  zoneDot.classList.toggle('active', training.inZone);
+
+  // Zone ring (streak progress toward 10s)
+  const streakProgress = training.inZone ? Math.min(training.streakDuration / 10, 1) : 0;
+  const ringCircumference = 113; // 2 * PI * 18
+  document.getElementById('zone-ring-fill').style.strokeDashoffset =
+    ringCircumference * (1 - streakProgress);
+
+  // Sparkline
+  drawTrainSparkline();
+
+  // Check session completion
+  if (elapsed >= training.protocol.duration) {
+    endTraining();
+  }
+}
+
+function formatTime(seconds) {
+  const m = Math.floor(seconds / 60);
+  const s = Math.floor(seconds % 60);
+  return m + ':' + (s < 10 ? '0' : '') + s;
+}
+
+function computeSessionStats() {
+  const h = training.fullHistory;
+  if (h.length === 0) return {};
+
+  const elapsed = training.protocol.duration;
+  const halfIdx = Math.floor(h.length / 2);
+  const firstHalf = h.slice(0, halfIdx);
+  const secondHalf = h.slice(halfIdx);
+
+  const avg = (arr) => arr.length > 0 ? arr.reduce((a, b) => a + b.value, 0) / arr.length : 0;
+  const avgFirst = avg(firstHalf);
+  const avgSecond = avg(secondHalf);
+  const improvement = avgFirst > 0 ? ((avgSecond - avgFirst) / avgFirst * 100) : 0;
+  const peakMetric = h.reduce((max, d) => Math.max(max, d.value), 0);
+
+  return {
+    duration: elapsed,
+    timeInZone: training.timeInZone,
+    zonePct: (training.timeInZone / elapsed * 100),
+    longestStreak: training.longestStreak,
+    totalStreaks: training.totalStreaks,
+    avgFirst,
+    avgSecond,
+    improvement,
+    peakMetric,
+  };
+}
+
+function showSessionSummary() {
+  const stats = computeSessionStats();
+  const p = training.protocol;
+
+  document.getElementById('summary-protocol').textContent =
+    p.name + ' \u00b7 ' + formatTime(stats.duration);
+
+  const statsEl = document.getElementById('summary-stats');
+  const sign = stats.improvement >= 0 ? '+' : '';
+  statsEl.innerHTML = `
+    <div class="summary-stat-label">Time in Zone</div>
+    <div class="summary-stat-value">${formatTime(stats.timeInZone)} (${Math.round(stats.zonePct)}%)</div>
+    <div class="summary-stat-label">Longest Streak</div>
+    <div class="summary-stat-value">${formatTime(stats.longestStreak)}</div>
+    <div class="summary-stat-label">Total Streaks</div>
+    <div class="summary-stat-value">${stats.totalStreaks}</div>
+    <div class="summary-stat-label">Avg Metric</div>
+    <div class="summary-stat-value">${stats.avgFirst.toFixed(3)} \u2192 ${stats.avgSecond.toFixed(3)} (${sign}${Math.round(stats.improvement)}%)</div>
+    <div class="summary-stat-label">Peak Metric</div>
+    <div class="summary-stat-value">${stats.peakMetric.toFixed(3)}</div>
+  `;
+
+  const summaryContent = document.getElementById('summary-content');
+  summaryContent.style.setProperty('--protocol-color', p.color);
+  summaryContent.style.setProperty('--protocol-color-alpha', p.colorAlpha);
+
+  drawSessionGraph();
+
+  const overlay = document.getElementById('summary-overlay');
+  overlay.classList.add('visible');
+}
+
+function openProtocolSelection() {
+  if (training.state !== 'idle') return;
+  training.state = 'selecting';
+
+  const container = document.getElementById('protocol-cards');
+  container.innerHTML = '';
+
+  for (const key of Object.keys(PROTOCOLS)) {
+    const p = PROTOCOLS[key];
+    const card = document.createElement('div');
+    card.className = 'protocol-card';
+    card.style.setProperty('--protocol-color', p.color);
+    card.style.setProperty('--protocol-color-alpha', p.colorAlpha);
+
+    const evidenceDots = '\u25CF'.repeat(p.evidence) + '\u25CB'.repeat(5 - p.evidence);
+
+    card.innerHTML = `
+      <div class="protocol-card-name">${p.shortName}</div>
+      <div class="protocol-card-desc">${p.description}</div>
+      <div class="protocol-card-duration">${Math.round(p.duration / 60)} min</div>
+      <div class="protocol-card-evidence">${evidenceDots}</div>
+    `;
+
+    card.addEventListener('click', () => {
+      startBaseline(p);
+    });
+
+    container.appendChild(card);
+  }
+
+  document.getElementById('training-overlay').classList.add('visible');
+}
+
+function closeProtocolSelection() {
+  if (training.state !== 'selecting') return;
+  training.state = 'idle';
+  document.getElementById('training-overlay').classList.remove('visible');
+}
+
+// ===========================================================================
+// Audio Feedback System (Web Audio API)
+// ===========================================================================
+let audioCtx = null;
+let audioNodes = null;
+
+function initAudio() {
+  if (audioCtx) return;
+  try {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  } catch (e) {
+    console.warn('Web Audio not available:', e);
+    return;
+  }
+
+  const masterGain = audioCtx.createGain();
+  masterGain.gain.value = training.audioMuted ? 0 : training.audioVolume;
+  masterGain.connect(audioCtx.destination);
+
+  const filter = audioCtx.createBiquadFilter();
+  filter.type = 'lowpass';
+  filter.frequency.value = 800;
+  filter.Q.value = 0.7;
+  filter.connect(masterGain);
+
+  function makeOsc(freq) {
+    const osc = audioCtx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.value = freq;
+    const gain = audioCtx.createGain();
+    gain.gain.value = 0;
+    osc.connect(gain);
+    gain.connect(filter);
+    osc.start();
+    return { osc, gain };
+  }
+
+  audioNodes = {
+    master: masterGain,
+    filter,
+    fundamental: makeOsc(220),
+    fifth: makeOsc(330),
+    octave: makeOsc(440),
+  };
+}
+
+function updateAudio(inZone, streakDuration) {
+  if (!audioNodes || !audioCtx) return;
+  const now = audioCtx.currentTime;
+
+  const vol = training.audioMuted ? 0 : training.audioVolume;
+  audioNodes.master.gain.setTargetAtTime(vol, now, 0.1);
+
+  if (inZone) {
+    audioNodes.fundamental.gain.gain.setTargetAtTime(1.0, now, 0.5);
+    audioNodes.fifth.gain.gain.setTargetAtTime(streakDuration >= 10 ? 0.5 : 0, now, 0.3);
+    audioNodes.octave.gain.gain.setTargetAtTime(streakDuration >= 30 ? 0.4 : 0, now, 0.3);
+    audioNodes.filter.frequency.setTargetAtTime(1200, now, 0.5);
+  } else {
+    audioNodes.fundamental.gain.gain.setTargetAtTime(0, now, 0.3);
+    audioNodes.fifth.gain.gain.setTargetAtTime(0, now, 0.2);
+    audioNodes.octave.gain.gain.setTargetAtTime(0, now, 0.2);
+    audioNodes.filter.frequency.setTargetAtTime(800, now, 0.3);
+  }
+}
+
+function destroyAudio() {
+  if (audioNodes) {
+    const now = audioCtx.currentTime;
+    audioNodes.fundamental.gain.gain.setTargetAtTime(0, now, 0.1);
+    audioNodes.fifth.gain.gain.setTargetAtTime(0, now, 0.1);
+    audioNodes.octave.gain.gain.setTargetAtTime(0, now, 0.1);
+    setTimeout(() => {
+      audioNodes.fundamental.osc.stop();
+      audioNodes.fifth.osc.stop();
+      audioNodes.octave.osc.stop();
+      audioNodes = null;
+      if (audioCtx) {
+        audioCtx.close();
+        audioCtx = null;
+      }
+    }, 300);
+  }
+}
+
+function updateAudioIndicator() {
+  const el = document.getElementById('train-audio-indicator');
+  if (!el) return;
+  if (training.audioMuted) {
+    el.textContent = 'MUTED (M)';
+  } else {
+    const pct = Math.round(training.audioVolume / 0.15 * 100);
+    el.textContent = 'VOL ' + pct + '%';
+  }
+}
+
+// Summary button handlers
+document.getElementById('summary-new-btn').addEventListener('click', () => {
+  document.getElementById('summary-overlay').classList.remove('visible');
+  training.state = 'idle';
+  training.inZoneSmooth = 0;
+  openProtocolSelection();
+});
+
+document.getElementById('summary-close-btn').addEventListener('click', () => {
+  document.getElementById('summary-overlay').classList.remove('visible');
+  training.state = 'idle';
+  training.protocol = null;
+  training.inZoneSmooth = 0;
+  showNormalHUD();
+});
+
+// ===========================================================================
+// Sparkline & Session Graph Rendering
+// ===========================================================================
+function drawTrainSparkline() {
+  const canvas = document.getElementById('train-sparkline');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const w = canvas.width;
+  const h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+
+  const data = training.metricHistory;
+  if (data.length < 2) return;
+  const display = data.slice(-120);
+
+  let min = Infinity, max = -Infinity;
+  for (const v of display) {
+    if (v < min) min = v;
+    if (v > max) max = v;
+  }
+  const range = max - min || 1;
+  const pad = 2;
+
+  // Threshold line
+  ctx.beginPath();
+  ctx.strokeStyle = 'rgba(255,255,255,0.2)';
+  ctx.setLineDash([3, 3]);
+  const ty = pad + (1 - (training.threshold - min) / range) * (h - pad * 2);
+  ctx.moveTo(0, ty);
+  ctx.lineTo(w, ty);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Data line
+  ctx.beginPath();
+  ctx.strokeStyle = training.protocol ? training.protocol.color : '#6366f1';
+  ctx.lineWidth = 1.2;
+  for (let i = 0; i < display.length; i++) {
+    const x = (i / (display.length - 1)) * w;
+    const y = pad + (1 - (display[i] - min) / range) * (h - pad * 2);
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+}
+
+function drawSessionGraph() {
+  const canvas = document.getElementById('summary-graph');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = 380 * dpr;
+  canvas.height = 80 * dpr;
+  canvas.style.width = '380px';
+  canvas.style.height = '80px';
+  const w = canvas.width;
+  const h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+
+  const data = training.fullHistory;
+  if (data.length < 2) return;
+
+  let min = Infinity, max = -Infinity;
+  for (const d of data) {
+    if (d.value < min) min = d.value;
+    if (d.value > max) max = d.value;
+  }
+  const range = max - min || 1;
+  const pad = 4 * dpr;
+  const p = training.protocol;
+  const color = p ? p.color : '#6366f1';
+
+  // Draw in-zone segments as highlighted background
+  for (let i = 0; i < data.length - 1; i++) {
+    if (data[i].inZone) {
+      const x1 = (i / (data.length - 1)) * w;
+      const x2 = ((i + 1) / (data.length - 1)) * w;
+      ctx.fillStyle = (p ? p.colorAlpha : 'rgba(99,102,241,0.15)');
+      ctx.fillRect(x1, 0, x2 - x1, h);
+    }
+  }
+
+  // Threshold line
+  ctx.beginPath();
+  ctx.strokeStyle = 'rgba(255,255,255,0.25)';
+  ctx.setLineDash([4 * dpr, 4 * dpr]);
+  ctx.lineWidth = 1 * dpr;
+  const ty = pad + (1 - (training.threshold - min) / range) * (h - pad * 2);
+  ctx.moveTo(0, ty);
+  ctx.lineTo(w, ty);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Data line
+  ctx.beginPath();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.5 * dpr;
+  for (let i = 0; i < data.length; i++) {
+    const x = (i / (data.length - 1)) * w;
+    const y = pad + (1 - (data[i].value - min) / range) * (h - pad * 2);
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
 }
 
 let ws = null;
@@ -1106,6 +2189,7 @@ uniform float uTime;
 uniform vec2 uRes;
 uniform float uFocus, uCalm;
 uniform float uDelta, uTheta, uAlpha, uBeta, uGamma;
+uniform float uInZone, uTrainIntensity;
 
 vec3 mod289(vec3 x) { return x - floor(x * (1.0/289.0)) * 289.0; }
 vec2 mod289(vec2 x) { return x - floor(x * (1.0/289.0)) * 289.0; }
@@ -1203,6 +2287,13 @@ void main() {
   float vig = 1.0 - smoothstep(0.5, 1.2, r);
   col *= vig;
 
+  // Training reward: warm gold when in zone
+  vec3 rewardColor = vec3(0.95, 0.88, 0.65);
+  float rewardGlow = uInZone * uTrainIntensity * exp(-r * 3.0) * 0.4;
+  col += rewardGlow * rewardColor;
+  // Reduce noise when in zone (increase coherence)
+  col = mix(col, col * (1.0 + uInZone * uTrainIntensity * 0.15), smoothstep(0.0, 0.3, uInZone));
+
   col = col / (col + 0.6);
   col = pow(col, vec3(0.95));
 
@@ -1213,7 +2304,7 @@ void main() {
 // Build Programs
 // ===========================================================================
 const uniformNames = ['uTime', 'uRes', 'uDelta', 'uTheta', 'uAlpha', 'uBeta', 'uGamma',
-                'uFocus', 'uCalm'];
+                'uFocus', 'uCalm', 'uInZone', 'uTrainIntensity'];
 
 const cosmicProg = createProgram(VS, FS_COSMICFIELD);
 const cosmicLocs = {};
@@ -1274,16 +2365,62 @@ document.addEventListener('keydown', (e) => {
       }
       break;
     case 'KeyH':
+      if (training.state === 'training' || training.state === 'baseline') break;
       hudVisible = !hudVisible;
       document.getElementById('hud').classList.toggle('hidden', !hudVisible);
       break;
     case 'KeyW':
+      if (training.state === 'training' || training.state === 'baseline') break;
       waveformVisible = !waveformVisible;
       document.getElementById('waveform-panel').classList.toggle('hidden', !waveformVisible);
       break;
     case 'KeyS':
+      if (training.state === 'training' || training.state === 'baseline') break;
       spectrumVisible = !spectrumVisible;
       document.getElementById('spectrum-panel').classList.toggle('hidden', !spectrumVisible);
+      break;
+    case 'KeyT':
+      if (training.state === 'idle') {
+        openProtocolSelection();
+      } else if (training.state === 'selecting') {
+        closeProtocolSelection();
+      }
+      break;
+    case 'Escape':
+      if (training.state === 'selecting') {
+        closeProtocolSelection();
+      } else if (training.state === 'baseline' || training.state === 'training') {
+        cancelTraining();
+      } else if (training.state === 'complete') {
+        document.getElementById('summary-overlay').classList.remove('visible');
+        training.state = 'idle';
+        training.protocol = null;
+        training.inZoneSmooth = 0;
+        showNormalHUD();
+      }
+      break;
+    case 'KeyM':
+      if (training.state === 'training') {
+        training.audioMuted = !training.audioMuted;
+        localStorage.setItem('nf-muted', training.audioMuted);
+        updateAudioIndicator();
+      }
+      break;
+    case 'ArrowUp':
+      if (training.state === 'training') {
+        e.preventDefault();
+        training.audioVolume = Math.min(0.15, training.audioVolume + 0.01);
+        localStorage.setItem('nf-volume', training.audioVolume);
+        updateAudioIndicator();
+      }
+      break;
+    case 'ArrowDown':
+      if (training.state === 'training') {
+        e.preventDefault();
+        training.audioVolume = Math.max(0, training.audioVolume - 0.01);
+        localStorage.setItem('nf-volume', training.audioVolume);
+        updateAudioIndicator();
+      }
       break;
   }
 });
@@ -1302,6 +2439,8 @@ function setSceneUniforms(time) {
   gl.uniform1f(cosmicLocs.uGamma, brain.gamma);
   gl.uniform1f(cosmicLocs.uFocus, brain.focus);
   gl.uniform1f(cosmicLocs.uCalm, brain.calm);
+  gl.uniform1f(cosmicLocs.uInZone, training.inZoneSmooth);
+  gl.uniform1f(cosmicLocs.uTrainIntensity, training.state === 'training' ? 1.0 : 0.0);
 }
 
 function renderSceneToFBO(fbo, time) {
@@ -1359,6 +2498,7 @@ function compositeToScreen(sceneFBO, bloomFBO, bloomIntensity) {
 // Render Loop
 // ===========================================================================
 let frameCount = 0;
+let lastRenderTime = performance.now() / 1000;
 
 function render() {
   requestAnimationFrame(render);
@@ -1367,15 +2507,30 @@ function render() {
 
   const now = performance.now() / 1000;
   const time = now - startTime;
+  const dt = Math.min(now - lastRenderTime, 0.1);
+  lastRenderTime = now;
 
+  // Training update
+  if (training.state === 'baseline' || training.state === 'training') {
+    updateTraining(dt);
+  }
+
+  // HUD updates: skip normal HUD during training
+  const inTrainingMode = training.state === 'baseline' || training.state === 'training';
   if (frameCount % CONFIG.hudUpdateInterval === 0) {
-    updateHUD();
-    if (waveformVisible) drawWaveforms();
-    if (spectrumVisible) drawSpectrum();
+    if (!inTrainingMode) {
+      updateHUD();
+      if (waveformVisible) drawWaveforms();
+      if (spectrumVisible) drawSpectrum();
+    }
   }
   frameCount++;
 
-  const bloomIntensity = CONFIG.bloomBase + brain.focus * CONFIG.bloomFocusScale + brain.calm * CONFIG.bloomCalmScale;
+  let bloomIntensity = CONFIG.bloomBase + brain.focus * CONFIG.bloomFocusScale + brain.calm * CONFIG.bloomCalmScale;
+  // Training bloom boost
+  if (training.state === 'training') {
+    bloomIntensity += training.inZoneSmooth * 0.3;
+  }
 
   if (bloomSupported && fboScene && blurProg && compProg) {
     renderSceneToFBO(fboScene, time);
